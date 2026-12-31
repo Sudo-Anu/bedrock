@@ -40,7 +40,9 @@ def aggregate_results(
             "evidence_count": len(findings),
             "module_count": len(results),
             "completed_modules": sum(1 for r in results if r.status in {"completed", "no_results"}),
-            "failed_modules": sum(1 for r in results if r.status in {"failed", "timeout", "unavailable"}),
+            "failed_modules": sum(
+                1 for r in results if r.status in {"failed", "timeout", "unavailable", "rate_limited"}
+            ),
             "overall_confidence": overall_confidence(merged),
         },
     }

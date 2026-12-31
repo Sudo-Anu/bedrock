@@ -76,8 +76,9 @@ export function ModuleSettingsPage() {
       <div className="mb-4 flex items-start gap-2 rounded-md border border-info/25 bg-info-soft px-3 py-2 text-[12px] text-info">
         <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
         <span>
-          Demo build: registered modules return clearly labelled demo output. Interface toggles are
-          stored locally in this browser and do not modify the backend registry yet.
+          Email resolvers query public Gravatar, GitHub, and OpenPGP interfaces; remaining modules
+          return clearly labelled demo output. Interface toggles are stored locally in this browser
+          and do not modify the backend registry yet.
         </span>
       </div>
 
@@ -134,9 +135,15 @@ export function ModuleSettingsPage() {
                               <span className="font-mono text-[12px] text-foreground">
                                 {module.name}
                               </span>
-                              <Badge tone="neutral" className="font-mono">
-                                demo
-                              </Badge>
+                              {module.demo ? (
+                                <Badge tone="neutral" className="font-mono">
+                                  demo
+                                </Badge>
+                              ) : module.configured === false ? (
+                                <Badge tone="warning">unconfigured</Badge>
+                              ) : (
+                                <Badge tone="accent">public</Badge>
+                              )}
                             </div>
                             <div className="mt-0.5 max-w-[360px] text-[11.5px] text-muted">
                               {module.description}
@@ -155,8 +162,20 @@ export function ModuleSettingsPage() {
                             {module.cost}
                           </td>
                           <td className="table-cell whitespace-nowrap">
-                            <Badge tone={enabled ? "success" : "neutral"}>
-                              {enabled ? "Operational" : "Disabled"}
+                            <Badge
+                              tone={
+                                !enabled
+                                  ? "neutral"
+                                  : module.configured === false
+                                    ? "warning"
+                                    : "success"
+                              }
+                            >
+                              {!enabled
+                                ? "Disabled"
+                                : module.configured === false
+                                  ? "Unconfigured"
+                                  : "Operational"}
                             </Badge>
                           </td>
                           <td className="table-cell text-right">
@@ -195,9 +214,23 @@ export function ModuleSettingsPage() {
         <div className="space-y-4">
           <Panel>
             <PanelHeader title="Provider configuration" description="External source credentials." />
-            <div className="p-4 text-[12px] leading-relaxed text-muted">
-              This demo build does not call external providers and requires no API keys. Provider
-              integrations are intentionally not configured.
+            <div className="space-y-2 p-4 text-[12px] leading-relaxed text-muted">
+              <p>
+                Email resolvers read configuration from the backend environment. Secrets are never
+                exposed to the frontend. The optional breach metadata adapter stays skipped unless
+                explicitly enabled and configured.
+              </p>
+              <ul className="space-y-1.5 rounded border border-border bg-surfaceMuted/40 p-2.5 font-mono text-[11px]">
+                <li>EMAIL_GRAVATAR_ENABLED</li>
+                <li>EMAIL_GITHUB_ENABLED / GITHUB_TOKEN</li>
+                <li>EMAIL_PGP_ENABLED</li>
+                <li>EMAIL_BREACH_METADATA_ENABLED</li>
+                <li>BREACH_PROVIDER_API_KEY / BREACH_PROVIDER_URL</li>
+              </ul>
+              <p>
+                Remaining input types use clearly labelled demo modules in this build and require
+                no credentials.
+              </p>
             </div>
           </Panel>
 
@@ -212,6 +245,8 @@ export function ModuleSettingsPage() {
                 <li>MODULE_TIMEOUT_SECONDS</li>
                 <li>MAX_CONCURRENT_MODULES</li>
                 <li>MAX_CONCURRENT_INVESTIGATIONS</li>
+                <li>EMAIL_HTTP_TIMEOUT_SECONDS / EMAIL_MAX_RETRIES</li>
+                <li>EMAIL_CACHE_TTL_SECONDS</li>
                 <li>DATABASE_PATH</li>
               </ul>
               <p>Configure these values in the backend environment.</p>

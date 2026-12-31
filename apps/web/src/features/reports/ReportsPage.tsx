@@ -257,15 +257,19 @@ export function ReportsPage() {
           <ErrorBanner message={previewError} />
         ) : preview ? (
           <div className="space-y-5">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               <PreviewMetric label="Status" value={<StatusBadge status={preview.investigation.status} kind="investigation" />} />
               <PreviewMetric
                 label="Findings"
                 value={<span className="tabular font-mono">{preview.report.findings.length}</span>}
               />
               <PreviewMetric
-                label="Modules"
-                value={<span className="tabular font-mono">{preview.report.modules.length}</span>}
+                label="Entities"
+                value={<span className="tabular font-mono">{preview.report.entities?.length ?? 0}</span>}
+              />
+              <PreviewMetric
+                label="Relationships"
+                value={<span className="tabular font-mono">{preview.report.relationships?.length ?? 0}</span>}
               />
               <PreviewMetric
                 label="Overall confidence"

@@ -28,6 +28,7 @@ export interface ModuleInfo {
   supported_input_types: InputType[];
   cost: "low" | "medium" | "high" | string;
   enabled: boolean;
+  configured?: boolean;
   health: string;
   demo: boolean;
 }
@@ -89,6 +90,31 @@ export interface AggregatedResults {
   };
 }
 
+export interface EntityItem {
+  id?: number;
+  type: string;
+  value: string;
+  normalized_value: string;
+  evidence_count: number;
+}
+
+export interface RelationshipItem {
+  id?: number;
+  subject_type: string;
+  subject_value: string;
+  subject_normalized: string;
+  predicate: string;
+  object_type: string;
+  object_value: string;
+  object_normalized: string;
+  evidence_type: string | null;
+  source: string | null;
+  source_url: string | null;
+  confidence: number;
+  verification_status: string | null;
+  observed_at: string | null;
+}
+
 export interface Investigation {
   id: string;
   input_type: InputType;
@@ -97,6 +123,7 @@ export interface Investigation {
   status: InvestigationStatus;
   requested_modules: string[];
   selected_modules: string[];
+  options?: Record<string, unknown>;
   error: string | null;
   summary: AggregatedResults["summary"] | null;
   created_at: string;
@@ -133,6 +160,8 @@ export interface Report {
   summary: Partial<AggregatedResults["summary"]>;
   modules: ModuleSummary[];
   findings: EvidenceItem[];
+  entities: EntityItem[];
+  relationships: RelationshipItem[];
   module_runs: ModuleRun[];
   events: InvestigationEvent[];
 }

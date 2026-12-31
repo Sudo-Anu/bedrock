@@ -9,10 +9,16 @@ def normalize_value(evidence_type: str, value: str) -> str:
     cleaned = value.strip()
     if evidence_type in {"email", "email_identity", "domain"}:
         return cleaned.lower()
-    if evidence_type == "username":
+    if evidence_type in {"username", "public_username_association"}:
         return cleaned.lower()
     if evidence_type == "phone_number":
         return re.sub(r"[^\d+]", "", cleaned)
+    if evidence_type in {
+        "public_profile",
+        "public_avatar_reference",
+        "public_repository_reference",
+    }:
+        return cleaned.rstrip("/").lower()
     return cleaned.lower()
 
 

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS investigations (
     status TEXT NOT NULL,
     requested_modules TEXT NOT NULL DEFAULT '[]',
     selected_modules TEXT NOT NULL DEFAULT '[]',
+    options TEXT NOT NULL DEFAULT '{}',
     error TEXT,
     results TEXT,
     summary TEXT,
@@ -45,6 +46,47 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS idx_runs_investigation ON module_runs(investigation_id);
 CREATE INDEX IF NOT EXISTS idx_events_investigation ON events(investigation_id);
+CREATE TABLE IF NOT EXISTS evidence (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    investigation_id TEXT NOT NULL,
+    value TEXT NOT NULL,
+    evidence_type TEXT NOT NULL,
+    source TEXT NOT NULL,
+    source_url TEXT,
+    observed_at TEXT,
+    confidence REAL NOT NULL DEFAULT 0,
+    verification_status TEXT,
+    metadata TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    investigation_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    value TEXT NOT NULL,
+    normalized_value TEXT NOT NULL,
+    evidence_count INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(investigation_id, type, normalized_value)
+);
+CREATE TABLE IF NOT EXISTS relationships (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    investigation_id TEXT NOT NULL,
+    subject_type TEXT NOT NULL,
+    subject_value TEXT NOT NULL,
+    subject_normalized TEXT NOT NULL,
+    predicate TEXT NOT NULL,
+    object_type TEXT NOT NULL,
+    object_value TEXT NOT NULL,
+    object_normalized TEXT NOT NULL,
+    evidence_type TEXT,
+    source TEXT,
+    source_url TEXT,
+    confidence REAL NOT NULL DEFAULT 0,
+    verification_status TEXT,
+    observed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_evidence_investigation ON evidence(investigation_id);
+CREATE INDEX IF NOT EXISTS idx_entities_investigation ON entities(investigation_id);
+CREATE INDEX IF NOT EXISTS idx_relationships_investigation ON relationships(investigation_id);
 """
 
 
@@ -60,6 +102,11 @@ class Database:
             self._memory_conn.row_factory = sqlite3.Row
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(investigations)").fetchall()}
+            if "options" not in columns:
+                conn.execute(
+                    "ALTER TABLE investigations ADD COLUMN options TEXT NOT NULL DEFAULT '{}'"
+                )
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -101,6 +148,7 @@ class InvestigationRepository:
             "status": row["status"],
             "requested_modules": _loads(row["requested_modules"], []),
             "selected_modules": _loads(row["selected_modules"], []),
+            "options": _loads(row["options"], {}),
             "error": row["error"],
             "summary": _loads(row["summary"], None),
             "created_at": row["created_at"],
@@ -122,8 +170,8 @@ class InvestigationRepository:
                 """
                 INSERT INTO investigations (
                     id, input_type, value, mode, status, requested_modules,
-                    selected_modules, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    selected_modules, options, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record["id"],
@@ -133,6 +181,7 @@ class InvestigationRepository:
                     record["status"],
                     json.dumps(record.get("requested_modules", [])),
                     json.dumps(record.get("selected_modules", [])),
+                    json.dumps(record.get("options", {})),
                     record["created_at"],
                 ),
             )
@@ -258,3 +307,115 @@ class InvestigationRepository:
             item["data"] = _loads(item.get("data"), {})
             events.append(item)
         return events
+
+    # shared evidence / entity / relationship persistence
+    def clear_derived_data(self, investigation_id: str) -> None:
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM evidence WHERE investigation_id = ?", (investigation_id,))
+            conn.execute("DELETE FROM entities WHERE investigation_id = ?", (investigation_id,))
+            conn.execute("DELETE FROM relationships WHERE investigation_id = ?", (investigation_id,))
+
+    def save_evidence(self, investigation_id: str, findings: list[dict]) -> None:
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM evidence WHERE investigation_id = ?", (investigation_id,))
+            for item in findings:
+                conn.execute(
+                    """
+                    INSERT INTO evidence (
+                        investigation_id, value, evidence_type, source, source_url,
+                        observed_at, confidence, verification_status, metadata
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        investigation_id,
+                        item.get("value", ""),
+                        item.get("evidence_type", ""),
+                        item.get("source", ""),
+                        item.get("source_url"),
+                        item.get("observed_at"),
+                        item.get("confidence", 0.0),
+                        item.get("verification_status", ""),
+                        json.dumps(item.get("metadata", {})),
+                    ),
+                )
+
+    def list_evidence(self, investigation_id: str) -> list[dict]:
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM evidence WHERE investigation_id = ? ORDER BY id ASC",
+                (investigation_id,),
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["metadata"] = _loads(item.get("metadata"), {})
+            result.append(item)
+        return result
+
+    def save_graph(
+        self,
+        investigation_id: str,
+        entities: list[dict],
+        relationships: list[dict],
+    ) -> None:
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM entities WHERE investigation_id = ?", (investigation_id,))
+            conn.execute("DELETE FROM relationships WHERE investigation_id = ?", (investigation_id,))
+            for entity in entities:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO entities (
+                        investigation_id, type, value, normalized_value, evidence_count
+                    ) VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        investigation_id,
+                        entity["type"],
+                        entity["value"],
+                        entity["normalized_value"],
+                        entity.get("evidence_count", 0),
+                    ),
+                )
+            for rel in relationships:
+                conn.execute(
+                    """
+                    INSERT INTO relationships (
+                        investigation_id, subject_type, subject_value, subject_normalized,
+                        predicate, object_type, object_value, object_normalized,
+                        evidence_type, source, source_url, confidence,
+                        verification_status, observed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        investigation_id,
+                        rel.get("subject_type"),
+                        rel.get("subject_value"),
+                        rel.get("subject_normalized"),
+                        rel.get("predicate"),
+                        rel.get("object_type"),
+                        rel.get("object_value"),
+                        rel.get("object_normalized"),
+                        rel.get("evidence_type"),
+                        rel.get("source"),
+                        rel.get("source_url"),
+                        rel.get("confidence", 0.0),
+                        rel.get("verification_status"),
+                        rel.get("observed_at"),
+                    ),
+                )
+
+    def list_entities(self, investigation_id: str) -> list[dict]:
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM entities WHERE investigation_id = ? ORDER BY id ASC",
+                (investigation_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_relationships(self, investigation_id: str) -> list[dict]:
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM relationships WHERE investigation_id = ? ORDER BY id ASC",
+                (investigation_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -13,7 +14,10 @@ from app.orchestrator.router import InvestigationRouter
 from app.storage.database import Database, InvestigationRepository
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    http_transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
     configure_logging()
     app_settings = settings or Settings.from_env()
 
@@ -21,14 +25,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         database = Database(app_settings.database_path)
         repository = InvestigationRepository(database)
-        registry = build_default_registry()
-        orchestrator = InvestigationRouter(app_settings, registry, repository)
+        registry = build_default_registry(app_settings)
+        http_client = httpx.AsyncClient(
+            transport=http_transport,
+            follow_redirects=True,
+            timeout=app_settings.email_http_timeout_seconds + 2,
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+            headers={"User-Agent": "Bedrock-OSINT/0.1"},
+        )
+        orchestrator = InvestigationRouter(
+            app_settings, registry, repository, http_client=http_client
+        )
         app.state.orchestrator = orchestrator
         app.state.registry = registry
-        await orchestrator.seed_if_empty()
-        yield
+        try:
+            await orchestrator.seed_if_empty()
+            yield
+        finally:
+            await http_client.aclose()
 
     app = FastAPI(title=app_settings.app_name, version="0.1.0", lifespan=lifespan)
+    app.state.settings = app_settings
     app.add_middleware(
         CORSMiddleware,
         allow_origins=app_settings.cors_origins,

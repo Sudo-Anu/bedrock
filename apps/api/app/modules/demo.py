@@ -48,6 +48,7 @@ class DemoModule:
     description: str = "Demo module"
     category: str = "demo"
     cost: str = "low"
+    demo: bool = True
     delay_seconds: float = 0.12
 
     async def _collect(self, request: ModuleInput) -> tuple[list[Evidence], str]:

@@ -286,7 +286,11 @@ export function OverviewPage() {
                         <div className="flex items-center gap-1.5">
                           <span
                             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                              module.enabled ? "bg-success" : "bg-muted"
+                              !module.enabled
+                                ? "bg-muted"
+                                : module.configured === false
+                                  ? "bg-warning"
+                                  : "bg-success"
                             }`}
                           />
                           <span className="truncate font-mono text-[12px] text-foreground">
@@ -297,9 +301,19 @@ export function OverviewPage() {
                           {module.description}
                         </div>
                       </div>
-                      <Badge tone="neutral" className="shrink-0 font-mono">
-                        demo
-                      </Badge>
+                      {module.demo ? (
+                        <Badge tone="neutral" className="shrink-0 font-mono">
+                          demo
+                        </Badge>
+                      ) : module.configured === false ? (
+                        <Badge tone="warning" className="shrink-0">
+                          unconfigured
+                        </Badge>
+                      ) : (
+                        <Badge tone="accent" className="shrink-0">
+                          public
+                        </Badge>
+                      )}
                     </div>
                   ))}
               {!loading && modules.length === 0 ? (
@@ -323,9 +337,10 @@ export function OverviewPage() {
               <h2 className="text-[13px] font-semibold">Scope note</h2>
             </div>
             <p className="text-[12px] leading-relaxed text-muted">
-              Demo modules return simulated evidence to exercise the router and workspace.
-              Findings are evidence-backed observations, never confirmed identities. A matching
-              username or display name does not prove two profiles belong to the same person.
+              Email resolvers query public provider interfaces; other modules in this build return
+              simulated demo evidence. Findings are evidence-backed observations, never confirmed
+              identities. A matching username or display name does not prove two profiles belong
+              to the same person.
             </p>
           </Panel>
         </div>

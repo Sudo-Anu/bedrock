@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 from app.core.config import Settings
 from app.core.logging import get_logger
@@ -14,6 +15,9 @@ from app.orchestrator.planner import Planner
 from app.orchestrator.runner import ModuleRunner
 from app.reporting.json_export import build_report
 from app.services.aggregation import aggregate_results
+from app.services.cache import InMemoryCache
+from app.services.rate_limiter import SourceRateLimiter
+from app.services.relationships import extract_graph
 from app.storage.database import InvestigationRepository
 from app.storage.models import CreateInvestigationRequest
 
@@ -32,10 +36,16 @@ class InvestigationRouter:
         settings: Settings,
         registry: ModuleRegistry,
         repository: InvestigationRepository,
+        http_client: Any | None = None,
+        cache: InMemoryCache | None = None,
+        rate_limiter: SourceRateLimiter | None = None,
     ) -> None:
         self.settings = settings
         self.registry = registry
         self.repository = repository
+        self.http_client = http_client
+        self.cache = cache or InMemoryCache()
+        self.rate_limiter = rate_limiter or SourceRateLimiter()
         self.planner = Planner()
         self.runner = ModuleRunner(
             max_concurrency=settings.max_concurrent_modules,
@@ -45,13 +55,22 @@ class InvestigationRouter:
         self._contexts: dict[str, ExecutionContext] = {}
         self._tasks: dict[str, asyncio.Task] = {}
 
+    def _new_context(self, investigation_id: str) -> ExecutionContext:
+        return ExecutionContext(
+            investigation_id=investigation_id,
+            settings=self.settings,
+            http=self.http_client,
+            cache=self.cache,
+            rate_limiter=self.rate_limiter,
+        )
+
     async def create_investigation(self, request: CreateInvestigationRequest) -> dict:
         valid, error = validate_input(request.input_type, request.value)
         if not valid:
             raise ValueError(error or "Invalid input.")
-        modules = self._plan(
-            request.input_type, request.mode, request.modules
-        )
+        modules = self._plan(request.input_type, request.mode, request.modules)
+        if not modules:
+            raise ValueError(f"No enabled modules are available for '{request.input_type}'.")
         investigation_id = uuid.uuid4().hex
         now = _now()
         record = self.repository.create(
@@ -63,6 +82,7 @@ class InvestigationRouter:
                 "status": "pending",
                 "requested_modules": request.modules,
                 "selected_modules": [m.name for m in modules],
+                "options": request.options,
                 "created_at": now,
             }
         )
@@ -75,10 +95,8 @@ class InvestigationRouter:
             {"modules": [m.name for m in modules], "mode": request.mode},
             now,
         )
-        self._contexts[investigation_id] = ExecutionContext(investigation_id, self.settings)
-        task = asyncio.create_task(
-            self._execute(investigation_id, request, modules)
-        )
+        self._contexts[investigation_id] = self._new_context(investigation_id)
+        task = asyncio.create_task(self._execute(investigation_id, request, modules))
         self._tasks[investigation_id] = task
         return record
 
@@ -96,9 +114,7 @@ class InvestigationRouter:
                     self._mark_cancelled(investigation_id)
                     return
                 started_at = _now()
-                self.repository.update(
-                    investigation_id, status="running", started_at=started_at
-                )
+                self.repository.update(investigation_id, status="running", started_at=started_at)
                 self.repository.add_event(
                     investigation_id,
                     "started",
@@ -111,7 +127,11 @@ class InvestigationRouter:
                     ts = _now()
                     self.repository.update_run_started(investigation_id, name, ts)
                     self.repository.add_event(
-                        investigation_id, "module_started", f"Module {name} started.", {"module": name}, ts
+                        investigation_id,
+                        "module_started",
+                        f"Module {name} started.",
+                        {"module": name},
+                        ts,
                     )
 
                 def on_finish(result: ModuleResult) -> None:
@@ -147,16 +167,32 @@ class InvestigationRouter:
                     self._mark_cancelled(investigation_id)
                     return
 
+                # Optional downstream username handoff is owned by the orchestrator.
+                followup_results = await self._run_username_followup(
+                    investigation_id, request, results, context, on_start, on_finish
+                )
+                results.extend(followup_results)
+
+                if context.is_cancelled:
+                    self._mark_cancelled(investigation_id)
+                    return
+
                 aggregated = aggregate_results(
                     investigation_id, request.input_type, request.value, results
                 )
+                self.repository.save_evidence(investigation_id, aggregated["findings"])
+                entities, relationships = extract_graph(
+                    request.input_type, request.value, aggregated["findings"]
+                )
+                self.repository.save_graph(investigation_id, entities, relationships)
+
                 statuses = [r.status for r in results]
                 module_count = len(statuses)
                 failed_statuses = {"failed", "timeout", "unavailable", "rate_limited"}
                 failed = sum(1 for s in statuses if s in failed_statuses)
                 if module_count and failed == module_count:
                     final_status = "failed"
-                elif failed > 0 or "skipped" in statuses:
+                elif failed > 0:
                     final_status = "partial"
                 else:
                     final_status = "completed"
@@ -185,8 +221,86 @@ class InvestigationRouter:
                 investigation_id, status="failed", error=str(exc), completed_at=ts
             )
             self.repository.add_event(
-                investigation_id, "failed", "Investigation failed unexpectedly.", {"error": str(exc)}, ts
+                investigation_id,
+                "failed",
+                "Investigation failed unexpectedly.",
+                {"error": str(exc)},
+                ts,
             )
+
+    async def _run_username_followup(
+        self,
+        investigation_id: str,
+        request: CreateInvestigationRequest,
+        results: list[ModuleResult],
+        context: ExecutionContext,
+        on_start,
+        on_finish,
+    ) -> list[ModuleResult]:
+        if request.input_type != "email" or not request.options.get("follow_usernames"):
+            return []
+        candidates: list[tuple[float, str, str]] = []
+        seen: set[str] = set()
+        for result in results:
+            for item in result.evidence:
+                if item.evidence_type != "public_username_association":
+                    continue
+                username = item.value.strip()
+                if not username or username.startswith(("http://", "https://")):
+                    continue
+                key = username.lower()
+                if key in seen:
+                    continue
+                seen.add(key)
+                candidates.append((item.confidence, username, item.source))
+        if not candidates:
+            return []
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        _, username, origin_source = candidates[0]
+        username_modules = self.planner.plan(self.registry, "username", "standard", [])
+        if not username_modules:
+            return []
+
+        existing = self.repository.get(investigation_id)
+        selected = list(existing["selected_modules"]) if existing else []
+        for module in username_modules:
+            self.repository.create_run(investigation_id, module.name, "pending")
+            if module.name not in selected:
+                selected.append(module.name)
+        self.repository.update(investigation_id, selected_modules=selected)
+        ts = _now()
+        self.repository.add_event(
+            investigation_id,
+            "username_followup_started",
+            f"Scheduling username investigation for discovered username '{username}'.",
+            {"username": username, "origin_source": origin_source, "modules": [m.name for m in username_modules]},
+            ts,
+        )
+        followup_input = ModuleInput(
+            investigation_id=investigation_id,
+            input_type="username",
+            value=username,
+            options={
+                **request.options,
+                "derived_from_email": True,
+                "origin_source": origin_source,
+            },
+        )
+        followup_results = await self.runner.run_all(
+            username_modules,
+            followup_input,
+            context,
+            on_start=on_start,
+            on_finish=on_finish,
+        )
+        self.repository.add_event(
+            investigation_id,
+            "username_followup_finished",
+            f"Username follow-up finished for '{username}'.",
+            {"username": username, "modules": [r.module for r in followup_results]},
+            _now(),
+        )
+        return list(followup_results)
 
     def _mark_cancelled(self, investigation_id: str) -> None:
         ts = _now()
@@ -222,7 +336,11 @@ class InvestigationRouter:
             return None
         runs = self.repository.list_runs(investigation_id)
         events = self.repository.list_events(investigation_id)
-        return build_report(investigation, runs, events)
+        entities = self.repository.list_entities(investigation_id)
+        relationships = self.repository.list_relationships(investigation_id)
+        return build_report(
+            investigation, runs, events, entities=entities, relationships=relationships
+        )
 
     def get_events(self, investigation_id: str, after_id: int = 0) -> list[dict] | None:
         investigation = self.repository.get(investigation_id)
@@ -255,9 +373,17 @@ class InvestigationRouter:
             return None
         if investigation["status"] in {"pending", "running"}:
             raise ValueError("Investigation is still running.")
-        requested = requested_modules or investigation.get("selected_modules") or []
+        if requested_modules:
+            requested = requested_modules
+        else:
+            # Re-plan from the originally requested modules so email follow-up
+            # modules (e.g. the username module) are only added again by the router.
+            requested = investigation.get("requested_modules") or []
         modules = self._plan(investigation["input_type"], investigation["mode"], requested)
+        if not modules:
+            raise ValueError("No modules available to refresh.")
         self.repository.delete_runs(investigation_id)
+        self.repository.clear_derived_data(investigation_id)
         for module in modules:
             self.repository.create_run(investigation_id, module.name, "pending")
         ts = _now()
@@ -283,8 +409,9 @@ class InvestigationRouter:
             value=investigation["value"],
             mode=investigation["mode"],
             modules=[m.name for m in modules],
+            options=investigation.get("options") or {},
         )
-        self._contexts[investigation_id] = ExecutionContext(investigation_id, self.settings)
+        self._contexts[investigation_id] = self._new_context(investigation_id)
         self._tasks[investigation_id] = asyncio.create_task(
             self._execute(investigation_id, request, modules)
         )
@@ -294,18 +421,10 @@ class InvestigationRouter:
         if not self.settings.seed_demo_data or self.repository.count() > 0:
             return
         samples = [
-            CreateInvestigationRequest(
-                input_type="email", value="analyst@example.com", mode="standard"
-            ),
-            CreateInvestigationRequest(
-                input_type="domain", value="example.com", mode="quick"
-            ),
-            CreateInvestigationRequest(
-                input_type="username", value="ghost_analyst", mode="standard"
-            ),
-            CreateInvestigationRequest(
-                input_type="phone", value="+14155550123", mode="standard"
-            ),
+            CreateInvestigationRequest(input_type="domain", value="example.com", mode="quick"),
+            CreateInvestigationRequest(input_type="username", value="ghost_analyst", mode="standard"),
+            CreateInvestigationRequest(input_type="phone", value="+14155550123", mode="standard"),
+            CreateInvestigationRequest(input_type="image", value="sample-screenshot.png", mode="standard"),
         ]
         for sample in samples:
             record = await self.create_investigation(sample)

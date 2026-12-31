@@ -74,6 +74,7 @@ export function NewInvestigationPage() {
   const [value, setValue] = useState("");
   const [mode, setMode] = useState<InvestigationMode>("standard");
   const [customModules, setCustomModules] = useState<string[]>([]);
+  const [followUsernames, setFollowUsernames] = useState(false);
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -140,6 +141,10 @@ export function NewInvestigationPage() {
         value: value.trim(),
         mode,
         modules: mode === "custom" ? customModules : [],
+        options:
+          inputType === "email" && followUsernames
+            ? { follow_usernames: true }
+            : {},
       });
       navigate(`/investigations/${created.id}`);
     } catch (err) {
@@ -174,6 +179,7 @@ export function NewInvestigationPage() {
                     onClick={() => {
                       setInputType(item.value);
                       setValue("");
+                      setFollowUsernames(false);
                       setTouched(false);
                       setSubmitError(null);
                     }}
@@ -231,7 +237,9 @@ export function NewInvestigationPage() {
                 <p id="value-help" className="text-[12px] text-muted">
                   {inputType === "image"
                     ? "Demo build accepts an image filename or reference. File upload processing is not connected."
-                    : "Use a public identifier only. Runs are limited to demo modules in this build."}
+                    : inputType === "email"
+                      ? "Public Gravatar, GitHub, and OpenPGP resolvers run alongside domain checks. Username follow-up is optional below."
+                      : "Use a public identifier only. Non-email modules in this build return clearly labelled demo output."}
                 </p>
               )}
             </div>
@@ -278,6 +286,29 @@ export function NewInvestigationPage() {
               })}
             </div>
 
+            {inputType === "email" ? (
+              <div className="border-t border-border px-4 py-3">
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={followUsernames}
+                    onChange={(event) => setFollowUsernames(event.target.checked)}
+                    className="mt-0.5 h-3.5 w-3.5 accent-[hsl(var(--accent))]"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-[12.5px] font-medium text-foreground">
+                      Follow discovered usernames
+                    </span>
+                    <span className="mt-0.5 block text-[11.5px] leading-snug text-muted">
+                      If an email resolver returns a public username association, schedule the
+                      username module through the orchestrator. Follow-up findings are labelled
+                      inferred, not confirmed.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            ) : null}
+
             {mode === "custom" ? (
               <div className="border-t border-border px-4 py-3">
                 <div className="mb-2 flex items-center justify-between">
@@ -309,9 +340,18 @@ export function NewInvestigationPage() {
                           className="mt-0.5 h-3.5 w-3.5 accent-[hsl(var(--accent))]"
                         />
                         <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-2">
+                          <span className="flex flex-wrap items-center gap-1.5">
                             <span className="font-mono text-[12px] text-foreground">{module.name}</span>
                             <Badge tone="neutral">{module.cost}</Badge>
+                            {module.demo ? (
+                              <Badge tone="neutral" className="font-mono">
+                                demo
+                              </Badge>
+                            ) : module.configured === false ? (
+                              <Badge tone="warning">unconfigured</Badge>
+                            ) : (
+                              <Badge tone="accent">public</Badge>
+                            )}
                           </span>
                           <span className="mt-0.5 block text-[11.5px] text-muted">
                             {module.description}
@@ -371,9 +411,18 @@ export function NewInvestigationPage() {
                         <Check size={11} aria-hidden />
                       </span>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-[12px] text-foreground">{module.name}</span>
                           <Badge tone="neutral">{module.cost}</Badge>
+                          {module.demo ? (
+                            <Badge tone="neutral" className="font-mono">
+                              demo
+                            </Badge>
+                          ) : module.configured === false ? (
+                            <Badge tone="warning">unconfigured</Badge>
+                          ) : (
+                            <Badge tone="accent">public</Badge>
+                          )}
                         </div>
                         <p className="mt-0.5 text-[11.5px] leading-snug text-muted">
                           {module.description}
@@ -399,9 +448,9 @@ export function NewInvestigationPage() {
               <h2 className="text-[12.5px] font-semibold">Scope & limitations</h2>
             </div>
             <ul className="space-y-1.5 text-[12px] leading-relaxed text-muted">
-              <li>• Modules in this build return clearly labelled demo output.</li>
-              <li>• No private accounts, recovery hints, or subscriber data are queried.</li>
-              <li>• Evidence always retains source, timestamp, and confidence rationale.</li>
+              <li>• Email resolvers query public Gravatar, GitHub, and OpenPGP interfaces; other modules return demo output.</li>
+              <li>• No private accounts, recovery hints, subscriber data, or raw breach credentials are queried.</li>
+              <li>• Evidence always retains source, timestamp, verification status, and confidence rationale.</li>
             </ul>
           </Panel>
         </aside>

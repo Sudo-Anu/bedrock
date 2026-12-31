@@ -4,15 +4,22 @@ from app.modules.base import ModuleInput
 from app.modules.demo import DemoModule, evidence
 
 
+def _domain(request: ModuleInput) -> str:
+    value = request.value.strip().lower()
+    if "@" in value:
+        return value.rsplit("@", 1)[1]
+    return value
+
+
 class DNSModule(DemoModule):
     name = "dns"
-    supported_input_types = {"domain"}
+    supported_input_types = {"domain", "email"}
     category = "domain"
     description = "DNS A/AAAA lookup (demo output)."
     cost = "low"
 
     async def _collect(self, request: ModuleInput):
-        domain = request.value.strip().lower()
+        domain = _domain(request)
         items = [
             evidence(
                 value="203.0.113.10",
@@ -38,13 +45,13 @@ class DNSModule(DemoModule):
 
 class MXModule(DemoModule):
     name = "mx"
-    supported_input_types = {"domain"}
+    supported_input_types = {"domain", "email"}
     category = "domain"
     description = "MX record lookup (demo output)."
     cost = "low"
 
     async def _collect(self, request: ModuleInput):
-        domain = request.value.strip().lower()
+        domain = _domain(request)
         items = [
             evidence(
                 value=f"mail.{domain}",
@@ -61,13 +68,13 @@ class MXModule(DemoModule):
 
 class SPFModule(DemoModule):
     name = "spf"
-    supported_input_types = {"domain"}
+    supported_input_types = {"domain", "email"}
     category = "domain"
     description = "SPF record inspection (demo output)."
     cost = "low"
 
     async def _collect(self, request: ModuleInput):
-        domain = request.value.strip().lower()
+        domain = _domain(request)
         items = [
             evidence(
                 value="v=spf1 include:_spf.example.com ~all",
@@ -84,13 +91,13 @@ class SPFModule(DemoModule):
 
 class DMARCModule(DemoModule):
     name = "dmarc"
-    supported_input_types = {"domain"}
+    supported_input_types = {"domain", "email"}
     category = "domain"
     description = "DMARC record inspection (demo output)."
     cost = "low"
 
     async def _collect(self, request: ModuleInput):
-        domain = request.value.strip().lower()
+        domain = _domain(request)
         items = [
             evidence(
                 value="v=DMARC1; p=quarantine; rua=mailto:dmarc@example.com",

@@ -48,16 +48,16 @@ import type {
   Report,
 } from "@/types/api";
 
-type DetailTab = "findings" | "modules" | "events";
+type DetailTab = "findings" | "entities" | "modules" | "events";
 
 function findingKey(item: EvidenceItem) {
   return `${item.evidence_type}|${item.source}|${item.value}`;
 }
 
 function verificationTone(status: string): "success" | "accent" | "warning" | "neutral" {
-  if (status === "verified") return "success";
+  if (status === "verified" || status === "observed") return "success";
   if (status === "single_source") return "accent";
-  if (status === "unverified") return "warning";
+  if (status === "reported" || status === "inferred" || status === "unverified") return "warning";
   return "neutral";
 }
 
@@ -115,6 +115,8 @@ export function InvestigationDetailPage() {
   }, [id, reloadKey]);
 
   const findings = report?.findings ?? [];
+  const entities = report?.entities ?? [];
+  const relationships = report?.relationships ?? [];
   const runs: ModuleRun[] = investigation?.module_runs ?? report?.module_runs ?? [];
 
   const filteredFindings = useMemo(() => {
@@ -238,6 +240,7 @@ export function InvestigationDetailPage() {
 
   const detailTabs = [
     { value: "findings", label: "Findings", count: findings.length },
+    { value: "entities", label: "Entities", count: entities.length },
     { value: "modules", label: "Modules", count: runs.length },
     { value: "events", label: "Events", count: events.length },
   ];
@@ -452,8 +455,11 @@ export function InvestigationDetailPage() {
                   className="w-[150px]"
                 >
                   <option value="all">All verification</option>
+                  <option value="observed">Observed</option>
                   <option value="verified">Verified</option>
+                  <option value="reported">Reported</option>
                   <option value="single_source">Single source</option>
+                  <option value="inferred">Inferred</option>
                   <option value="unverified">Unverified</option>
                 </Select>
               </div>
@@ -559,6 +565,102 @@ export function InvestigationDetailPage() {
                 </div>
               )}
             </>
+          ) : null}
+
+          {tab === "entities" ? (
+            <div className="divide-y divide-border">
+              <div>
+                <div className="flex items-center justify-between border-b border-border bg-surfaceMuted/50 px-3 py-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                    Extracted entities
+                  </span>
+                  <span className="tabular font-mono text-[10px] text-muted">{entities.length}</span>
+                </div>
+                {entities.length === 0 ? (
+                  <p className="px-3.5 py-4 text-[12px] text-muted">
+                    No entities were extracted from this investigation.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse">
+                      <thead>
+                        <tr>
+                          <th className="table-header">Type</th>
+                          <th className="table-header">Value</th>
+                          <th className="table-header">Evidence</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {entities.map((entity, index) => (
+                          <tr key={`${entity.type}-${entity.normalized_value}-${index}`}>
+                            <td className="table-cell whitespace-nowrap text-[12px] text-muted">
+                              {humanizeKey(entity.type)}
+                            </td>
+                            <td className="table-cell max-w-[320px]">
+                              <span className="block truncate font-mono text-[11.5px]">
+                                {entity.value}
+                              </span>
+                            </td>
+                            <td className="table-cell tabular font-mono text-[12px]">
+                              {entity.evidence_count}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className="flex items-center justify-between border-b border-border bg-surfaceMuted/50 px-3 py-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                    Relationships
+                  </span>
+                  <span className="tabular font-mono text-[10px] text-muted">{relationships.length}</span>
+                </div>
+                {relationships.length === 0 ? (
+                  <p className="px-3.5 py-4 text-[12px] text-muted">
+                    No relationships were built from the evidence.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-border">
+                    {relationships.map((rel, index) => (
+                      <li
+                        key={`${rel.predicate}-${rel.object_normalized}-${rel.source ?? ""}-${index}`}
+                        className="px-3.5 py-2.5"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                          <span className="font-mono text-muted">{rel.subject_type}</span>
+                          <span className="text-muted" aria-hidden>→</span>
+                          <Badge tone="neutral" className="font-mono">
+                            {rel.predicate}
+                          </Badge>
+                          <span className="text-muted" aria-hidden>→</span>
+                          <span className="break-all font-mono text-foreground">{rel.object_value}</span>
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted">
+                          <Badge tone={verificationTone(rel.verification_status ?? "unverified")}>
+                            {humanizeKey(rel.verification_status ?? "unverified")}
+                          </Badge>
+                          <span className="font-mono">{rel.source ?? "—"}</span>
+                          <ConfidenceMeter value={rel.confidence} />
+                          {rel.source_url ? (
+                            <a
+                              href={rel.source_url}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              className="text-accent hover:underline"
+                            >
+                              source
+                            </a>
+                          ) : null}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
           ) : null}
 
           {tab === "modules" ? (

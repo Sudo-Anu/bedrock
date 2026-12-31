@@ -5,12 +5,14 @@ from app.modules.base import Evidence
 
 def rationale_for(item: Evidence) -> str:
     reasons = []
-    if item.verification_status == "verified":
+    if item.verification_status in {"verified", "observed"}:
         reasons.append("directly observed from the named source")
+    elif item.verification_status == "reported":
+        reasons.append("reported by the named provider and not independently verified")
     elif item.verification_status == "single_source":
         reasons.append("supported by a single source without independent corroboration")
     else:
-        reasons.append("unverified or possible association")
+        reasons.append("inferred, unverified, or possible association")
 
     sources = item.metadata.get("sources") or [{"source": item.source}]
     independent = len({s.get("source") for s in sources})

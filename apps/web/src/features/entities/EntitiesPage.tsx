@@ -37,11 +37,36 @@ interface EntityRecord {
   lastSeen: string;
 }
 
+const EVIDENCE_ENTITY_TYPE: Record<string, string> = {
+  public_username_association: "username",
+  public_profile: "public_profile",
+  public_avatar_reference: "public_avatar_reference",
+  display_name: "display_name",
+  pgp_identity: "pgp_identity",
+  public_repository_reference: "public_repository_reference",
+  breach_metadata: "breach_metadata",
+  email_identity: "email",
+  username: "username",
+};
+
 function normalize(type: string, value: string) {
   const trimmed = value.trim();
   if (type === "phone_number") return trimmed.replace(/[^\d+]/g, "");
-  if (["email", "email_identity", "domain", "username"].includes(type)) {
+  if (
+    [
+      "email",
+      "email_identity",
+      "domain",
+      "username",
+      "public_username_association",
+    ].includes(type)
+  ) {
     return trimmed.toLowerCase();
+  }
+  if (
+    ["public_profile", "public_avatar_reference", "public_repository_reference"].includes(type)
+  ) {
+    return trimmed.replace(/\/+$/, "").toLowerCase();
   }
   return trimmed.toLowerCase();
 }
@@ -89,7 +114,8 @@ function buildEntities(investigations: Investigation[], reports: Map<string, Rep
     });
     const report = reports.get(investigation.id);
     report?.findings.forEach((evidence) => {
-      add(evidence.evidence_type, evidence.value, {
+      const entityType = EVIDENCE_ENTITY_TYPE[evidence.evidence_type] ?? evidence.evidence_type;
+      add(entityType, evidence.value, {
         evidence,
         investigation,
         primary: false,
@@ -371,6 +397,7 @@ export function EntitiesPage() {
                               <ConfidenceMeter value={occurrence.evidence.confidence} />
                             </div>
                             <p className="mt-1 text-[11px] text-muted">
+                              {humanizeKey(occurrence.evidence.evidence_type)} ·{" "}
                               {humanizeKey(occurrence.evidence.verification_status)} ·{" "}
                               {relativeTime(occurrence.evidence.observed_at)}
                             </p>

@@ -3,7 +3,13 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 
-def build_report(investigation: dict, runs: list[dict], events: list[dict]) -> dict:
+def build_report(
+    investigation: dict,
+    runs: list[dict],
+    events: list[dict],
+    entities: list[dict] | None = None,
+    relationships: list[dict] | None = None,
+) -> dict:
     results = investigation.get("results") or {}
     return {
         "report_version": "1.0",
@@ -20,6 +26,8 @@ def build_report(investigation: dict, runs: list[dict], events: list[dict]) -> d
         "summary": results.get("summary", {}),
         "modules": results.get("modules", []),
         "findings": results.get("findings", []),
+        "entities": entities or [],
+        "relationships": relationships or [],
         "module_runs": runs,
         "events": events,
     }
