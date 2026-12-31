@@ -1,0 +1,96 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 240 6% 97%;
+    --surface: 0 0% 100%;
+    --surface-muted: 240 6% 95%;
+    --border: 240 6% 88%;
+    --border-strong: 240 6% 78%;
+    --foreground: 240 10% 10%;
+    --muted: 240 4% 44%;
+    --accent: 221 83% 53%;
+    --accent-fg: 0 0% 100%;
+    --accent-soft: 221 83% 96%;
+    --success: 142 71% 33%;
+    --success-soft: 142 60% 95%;
+    --warning: 32 95% 40%;
+    --warning-soft: 38 92% 95%;
+    --danger: 0 72% 49%;
+    --danger-soft: 0 72% 96%;
+    --info: 199 89% 40%;
+    --info-soft: 199 89% 95%;
+  }
+
+  .dark {
+    --background: 240 8% 7%;
+    --surface: 240 7% 10%;
+    --surface-muted: 240 6% 14%;
+    --border: 240 6% 20%;
+    --border-strong: 240 6% 30%;
+    --foreground: 240 8% 94%;
+    --muted: 240 5% 62%;
+    --accent: 217 91% 65%;
+    --accent-fg: 240 10% 8%;
+    --accent-soft: 221 60% 16%;
+    --success: 142 60% 55%;
+    --success-soft: 142 40% 13%;
+    --warning: 38 92% 62%;
+    --warning-soft: 32 60% 14%;
+    --danger: 0 80% 66%;
+    --danger-soft: 0 50% 15%;
+    --info: 199 85% 62%;
+    --info-soft: 199 60% 14%;
+  }
+
+  * {
+    border-color: hsl(var(--border));
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-size: 14px;
+    line-height: 1.45;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--accent));
+    outline-offset: 1px;
+  }
+
+  ::selection {
+    background: hsl(var(--accent) / 0.2);
+  }
+}
+
+@layer components {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border-strong)) transparent;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-[12px] font-medium text-foreground;
+  }
+
+  .table-header {
+    @apply border-b border-border bg-surfaceMuted/60 px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-muted;
+  }
+
+  .table-cell {
+    @apply border-b border-border px-3 py-2.5 align-middle text-[13px];
+  }
+}

@@ -1,0 +1,36 @@
+from __future__ import annotations
+
+from app.modules.base import ModuleInput
+from app.modules.demo import DemoModule, evidence
+
+
+class PublicProfileSearchModule(DemoModule):
+    name = "public_profile_search"
+    supported_input_types = {"username"}
+    category = "username"
+    description = "Selected public profile search (demo output)."
+    cost = "medium"
+
+    async def _collect(self, request: ModuleInput):
+        username = request.value.strip()
+        items = [
+            evidence(
+                value=f"https://github.com/{username}",
+                evidence_type="public_profile",
+                source="public_profile_search",
+                source_url=f"https://github.com/{username}",
+                confidence=0.7,
+                verification_status="single_source",
+                metadata={"platform": "GitHub", "match": "exact", "display_name": username},
+            ),
+            evidence(
+                value=f"https://example.com/people/{username}",
+                evidence_type="public_profile",
+                source="public_profile_search",
+                source_url=f"https://example.com/people/{username}",
+                confidence=0.35,
+                verification_status="unverified",
+                metadata={"platform": "Example", "match": "possible", "note": "Demo possible match."},
+            ),
+        ]
+        return items, "Demo public profile candidates returned."
