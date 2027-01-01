@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from app.modules.base import ModuleInput
 from app.modules.demo import DemoModule, evidence
+from app.modules.username.module import IdentityDiscoveryModule
 
 
 class PublicProfileSearchModule(DemoModule):
@@ -50,3 +51,6 @@ class PublicProfileSearchModule(DemoModule):
             ),
         ]
         return items, "Demo public profile candidates returned."
+
+
+__all__ = ["IdentityDiscoveryModule", "PublicProfileSearchModule"]

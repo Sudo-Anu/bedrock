@@ -1,27 +1,8 @@
 import { Info, ShieldCheck } from "lucide-react";
-import { useEffect } from "react";
 import { Badge, PageHeader, Panel, PanelHeader, Select } from "@/components/ui";
-import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { useGeneralPreferences, type ThemePreference } from "@/hooks/usePreferences";
 import { cn } from "@/lib/utils";
 import { SettingsTabNav } from "./SettingsTabNav";
-
-type ThemePreference = "light" | "dark" | "system";
-
-interface GeneralPreferences {
-  theme: ThemePreference;
-  retentionDays: string;
-  stripMetadata: boolean;
-  confirmDestructive: boolean;
-  showDemoLabels: boolean;
-}
-
-const defaults: GeneralPreferences = {
-  theme: "light",
-  retentionDays: "30",
-  stripMetadata: true,
-  confirmDestructive: true,
-  showDemoLabels: true,
-};
 
 function ToggleRow({
   label,
@@ -64,28 +45,9 @@ function ToggleRow({
 }
 
 export function GeneralSettingsPage() {
-  const [preferences, setPreferences] = useLocalStorage<GeneralPreferences>(
-    "osint.general.settings",
-    defaults,
-  );
+  const [preferences, setPreferences] = useGeneralPreferences();
 
-  useEffect(() => {
-    const root = document.documentElement;
-    const apply = () => {
-      const prefersDark =
-        preferences.theme === "dark" ||
-        (preferences.theme === "system" &&
-          window.matchMedia("(prefers-color-scheme: dark)").matches);
-      root.classList.toggle("dark", prefersDark);
-    };
-    apply();
-    if (preferences.theme !== "system") return;
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [preferences.theme]);
-
-  function update<K extends keyof GeneralPreferences>(key: K, value: GeneralPreferences[K]) {
+  function update<K extends keyof typeof preferences>(key: K, value: (typeof preferences)[K]) {
     setPreferences((current) => ({ ...current, [key]: value }));
   }
 

@@ -28,6 +28,14 @@ class Planner:
                 )
             return [by_name[name] for name in requested]
 
+        # The unified identity engine supersedes the legacy demo username module
+        # for automatic username/nickname/name planning. Explicit requests and
+        # the email follow-up compatibility path can still select the demo.
+        if any(m.name == "identity_discovery" for m in candidates):
+            candidates = [
+                m for m in candidates if m.name != "public_profile_search"
+            ]
+
         if mode == "quick":
             quick = [m for m in candidates if getattr(m, "cost", "low") == "low"]
             return quick or candidates

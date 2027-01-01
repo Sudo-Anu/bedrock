@@ -153,8 +153,13 @@ export function EntitiesPage() {
           resultMap.set(item.id, report);
         }),
       );
-      if (settled.every((entry) => entry.status === "rejected")) {
-        setError("Could not load evidence for entity extraction.");
+      const failedCount = settled.filter((entry) => entry.status === "rejected").length;
+      if (failedCount > 0) {
+        setError(
+          failedCount === withFindings.length
+            ? "Could not load evidence for entity extraction."
+            : `Some investigation results could not be loaded (${failedCount} of ${withFindings.length}). Entity data may be incomplete.`,
+        );
       }
       setReports(resultMap);
     } catch (err) {
@@ -277,6 +282,7 @@ export function EntitiesPage() {
                   {filtered.map((entity) => {
                     const evidenceOccurrences = entity.occurrences.filter((o) => o.evidence);
                     const active = entity.key === selectedKey;
+                    const sourceList = Array.from(entity.sources);
                     return (
                       <tr
                         key={entity.key}
@@ -304,23 +310,37 @@ export function EntitiesPage() {
                           </span>
                         </td>
                         <td className="table-cell max-w-[280px]">
-                          <span className="block truncate font-mono text-[12px]">
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSelectedKey(entity.key);
+                            }}
+                            className="block max-w-full truncate text-left font-mono text-[12px] text-foreground hover:text-accent"
+                            title={entity.value}
+                          >
                             {entity.value}
-                          </span>
+                          </button>
                         </td>
                         <td className="table-cell tabular font-mono text-[12px]">
                           {evidenceOccurrences.length}
                         </td>
                         <td className="table-cell">
-                          <span className="flex flex-wrap gap-1">
-                            {Array.from(entity.sources)
-                              .slice(0, 3)
-                              .map((source) => (
-                                <Badge key={source} tone="neutral" className="font-mono">
-                                  {source}
-                                </Badge>
-                              ))}
-                            {entity.sources.size === 0 ? (
+                          <span
+                            className="flex flex-wrap gap-1"
+                            title={sourceList.length > 0 ? sourceList.join(", ") : undefined}
+                          >
+                            {sourceList.slice(0, 3).map((source) => (
+                              <Badge key={source} tone="neutral" className="font-mono">
+                                {source}
+                              </Badge>
+                            ))}
+                            {sourceList.length > 3 ? (
+                              <Badge tone="neutral" className="font-mono">
+                                +{sourceList.length - 3}
+                              </Badge>
+                            ) : null}
+                            {sourceList.length === 0 ? (
                               <span className="text-[12px] text-muted">Input only</span>
                             ) : null}
                           </span>

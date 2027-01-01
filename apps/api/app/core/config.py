@@ -50,6 +50,49 @@ class Settings:
     email_github_api_base_url: str = "https://api.github.com"
     email_pgp_keyserver_url: str = "https://keys.openpgp.org"
 
+    # Unified Nickname & Name Intelligence Engine (nickname.md §15)
+    identity_discovery_enabled: bool = True
+    identity_search_engine_enabled: bool = True
+    identity_platform_lookup_enabled: bool = True
+    identity_variant_mode: str = "auto"
+    identity_max_variants_per_seed: int = 12
+    identity_max_queries_per_investigation: int = 40
+    identity_max_results_per_query: int = 10
+    identity_max_profile_fetches: int = 30
+    identity_max_pivot_depth: int = 2
+    identity_max_pivots_per_investigation: int = 10
+    identity_pivot_min_attribution: float = 0.70
+    identity_request_timeout_seconds: float = 12.0
+    identity_max_response_bytes: int = 2_000_000
+    identity_global_concurrency: int = 4
+    identity_provider_concurrency: int = 1
+    identity_cache_ttl_seconds: int = 86400
+    identity_low_uniqueness_min_corrobations: int = 2
+    identity_provider_min_interval: float = 0.0
+    identity_max_provider_retries: int = 2
+    identity_max_redirects: int = 3
+    identity_max_handle_length: int = 128
+    identity_max_name_length: int = 256
+    identity_enabled_platforms: list[str] = field(
+        default_factory=lambda: [
+            "github",
+            "gitlab",
+            "reddit",
+            "stackoverflow",
+            "devto",
+            "youtube",
+        ]
+    )
+    identity_search_providers: list[str] = field(
+        default_factory=lambda: ["brave", "google_cse"]
+    )
+    identity_search_language: str = ""
+    identity_search_region: str = ""
+    identity_brave_search_api_key: str = ""
+    identity_google_search_api_key: str = ""
+    identity_google_search_engine_id: str = ""
+    identity_youtube_api_key: str = ""
+
     @classmethod
     def from_env(cls) -> "Settings":
         return cls(
@@ -84,6 +127,54 @@ class Settings:
             email_gravatar_base_url=os.getenv("EMAIL_GRAVATAR_BASE_URL", "https://www.gravatar.com"),
             email_github_api_base_url=os.getenv("EMAIL_GITHUB_API_BASE_URL", "https://api.github.com"),
             email_pgp_keyserver_url=os.getenv("EMAIL_PGP_KEYSERVER_URL", "https://keys.openpgp.org"),
+            identity_discovery_enabled=_bool(os.getenv("IDENTITY_DISCOVERY_ENABLED"), True),
+            identity_search_engine_enabled=_bool(os.getenv("IDENTITY_SEARCH_ENGINE_ENABLED"), True),
+            identity_platform_lookup_enabled=_bool(os.getenv("IDENTITY_PLATFORM_LOOKUP_ENABLED"), True),
+            identity_variant_mode=os.getenv("IDENTITY_VARIANT_MODE", "auto"),
+            identity_max_variants_per_seed=int(os.getenv("IDENTITY_MAX_VARIANTS_PER_SEED", "12")),
+            identity_max_queries_per_investigation=int(
+                os.getenv("IDENTITY_MAX_QUERIES_PER_INVESTIGATION", "40")
+            ),
+            identity_max_results_per_query=int(os.getenv("IDENTITY_MAX_RESULTS_PER_QUERY", "10")),
+            identity_max_profile_fetches=int(os.getenv("IDENTITY_MAX_PROFILE_FETCHES", "30")),
+            identity_max_pivot_depth=int(os.getenv("IDENTITY_MAX_PIVOT_DEPTH", "2")),
+            identity_max_pivots_per_investigation=int(
+                os.getenv("IDENTITY_MAX_PIVOTS_PER_INVESTIGATION", "10")
+            ),
+            identity_pivot_min_attribution=float(
+                os.getenv("IDENTITY_PIVOT_MIN_ATTRIBUTION", "0.70")
+            ),
+            identity_request_timeout_seconds=float(
+                os.getenv("IDENTITY_REQUEST_TIMEOUT_SECONDS", "12")
+            ),
+            identity_max_response_bytes=int(os.getenv("IDENTITY_MAX_RESPONSE_BYTES", "2000000")),
+            identity_global_concurrency=int(os.getenv("IDENTITY_GLOBAL_CONCURRENCY", "4")),
+            identity_provider_concurrency=int(os.getenv("IDENTITY_PROVIDER_CONCURRENCY", "1")),
+            identity_cache_ttl_seconds=int(os.getenv("IDENTITY_CACHE_TTL_SECONDS", "86400")),
+            identity_low_uniqueness_min_corrobations=int(
+                os.getenv("IDENTITY_LOW_UNIQUENESS_MIN_CORROBORATIONS", "2")
+            ),
+            identity_provider_min_interval=float(
+                os.getenv("IDENTITY_PROVIDER_MIN_INTERVAL", "0")
+            ),
+            identity_max_provider_retries=int(os.getenv("IDENTITY_MAX_PROVIDER_RETRIES", "2")),
+            identity_max_redirects=int(os.getenv("IDENTITY_MAX_REDIRECTS", "3")),
+            identity_max_handle_length=int(os.getenv("IDENTITY_MAX_HANDLE_LENGTH", "128")),
+            identity_max_name_length=int(os.getenv("IDENTITY_MAX_NAME_LENGTH", "256")),
+            identity_enabled_platforms=_csv(
+                os.getenv("IDENTITY_ENABLED_PLATFORMS", ""),
+                ["github", "gitlab", "reddit", "stackoverflow", "devto", "youtube"],
+            ),
+            identity_search_providers=_csv(
+                os.getenv("IDENTITY_SEARCH_PROVIDERS", ""),
+                ["brave", "google_cse"],
+            ),
+            identity_search_language=os.getenv("IDENTITY_SEARCH_LANGUAGE", ""),
+            identity_search_region=os.getenv("IDENTITY_SEARCH_REGION", ""),
+            identity_brave_search_api_key=os.getenv("IDENTITY_BRAVE_SEARCH_API_KEY", ""),
+            identity_google_search_api_key=os.getenv("IDENTITY_GOOGLE_SEARCH_API_KEY", ""),
+            identity_google_search_engine_id=os.getenv("IDENTITY_GOOGLE_SEARCH_ENGINE_ID", ""),
+            identity_youtube_api_key=os.getenv("IDENTITY_YOUTUBE_API_KEY", ""),
         )
 
 

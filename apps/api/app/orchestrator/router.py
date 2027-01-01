@@ -190,9 +190,13 @@ class InvestigationRouter:
                 module_count = len(statuses)
                 failed_statuses = {"failed", "timeout", "unavailable", "rate_limited"}
                 failed = sum(1 for s in statuses if s in failed_statuses)
+                partial_metadata = any(
+                    bool((getattr(r, "metadata", None) or {}).get("identity", {}).get("partial"))
+                    for r in results
+                )
                 if module_count and failed == module_count:
                     final_status = "failed"
-                elif failed > 0:
+                elif failed > 0 or partial_metadata:
                     final_status = "partial"
                 else:
                     final_status = "completed"
@@ -257,7 +261,10 @@ class InvestigationRouter:
             return []
         candidates.sort(key=lambda item: item[0], reverse=True)
         _, username, origin_source = candidates[0]
-        username_modules = self.planner.plan(self.registry, "username", "standard", [])
+        # Preserve the orchestrator-owned demo username follow-up contract while
+        # normal username/nickname/name investigations use identity_discovery.
+        legacy = self.registry.get("public_profile_search")
+        username_modules = [legacy] if legacy is not None else []
         if not username_modules:
             return []
 

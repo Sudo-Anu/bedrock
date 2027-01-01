@@ -22,8 +22,20 @@ export const INPUT_TYPES: { value: InputType; label: string; hint: string; place
   {
     value: "username",
     label: "Username",
-    hint: "Selected public profile candidates for a username.",
+    hint: "Evidence-backed public profile candidates for a handle or username.",
     placeholder: "ghost_analyst",
+  },
+  {
+    value: "nickname",
+    label: "Nickname",
+    hint: "Handle-style nickname discovery with bounded variants and candidate scoring.",
+    placeholder: "ghosty",
+  },
+  {
+    value: "name",
+    label: "Name",
+    hint: "Real-name discovery. Add a public organization or domain anchor for stronger matching.",
+    placeholder: "John Smith",
   },
   {
     value: "phone",
@@ -40,6 +52,7 @@ export const INPUT_TYPES: { value: InputType; label: string; hint: string; place
 ];
 
 export function inputTypeLabel(type: string) {
+  if (type === "identity") return "Identity";
   return INPUT_TYPES.find((item) => item.value === type)?.label ?? type;
 }
 
@@ -127,8 +140,11 @@ export function downloadJson(filename: string, data: unknown) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
   anchor.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export function humanizeKey(value: string) {

@@ -5,6 +5,9 @@ import re
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 DOMAIN_RE = re.compile(r"^(?!-)[a-zA-Z0-9-]{1,63}(?<!-)(\.(?!-)[a-zA-Z0-9-]{1,63}(?<!-))+$")
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{2,64}$")
+HANDLE_INPUT_RE = re.compile(r"^[^\s\x00-\x1f\x7f]{2,128}$", re.UNICODE)
+TEXT_INPUT_RE = re.compile(r"^[^\x00-\x1f\x7f]{2,256}$", re.UNICODE)
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 PHONE_RE = re.compile(r"^\+?[0-9\s().-]{6,24}$")
 
 
@@ -25,8 +28,20 @@ def validate_input(input_type: str, value: str) -> tuple[bool, str | None]:
             return False, "Enter a valid domain, for example example.com."
         return True, None
     if input_type == "username":
-        if not USERNAME_RE.match(cleaned):
-            return False, "Usernames may contain letters, numbers, dots, dashes and underscores (2-64 chars)."
+        if CONTROL_RE.search(cleaned) or not HANDLE_INPUT_RE.match(cleaned):
+            return False, "Usernames may contain letters, numbers and punctuation (2-128 chars, no spaces)."
+        return True, None
+    if input_type == "nickname":
+        if CONTROL_RE.search(cleaned) or not TEXT_INPUT_RE.match(cleaned):
+            return False, "Nicknames must be 2-128 characters without control characters."
+        return True, None
+    if input_type == "name":
+        if CONTROL_RE.search(cleaned) or not TEXT_INPUT_RE.match(cleaned):
+            return False, "Names must be 2-256 characters without control characters."
+        return True, None
+    if input_type == "identity":
+        if CONTROL_RE.search(cleaned) or not TEXT_INPUT_RE.match(cleaned):
+            return False, "Identity values must be 2-256 characters without control characters."
         return True, None
     if input_type == "phone":
         digits = [c for c in cleaned if c.isdigit()]

@@ -1,4 +1,11 @@
-export type InputType = "email" | "domain" | "username" | "phone" | "image";
+export type InputType =
+  | "email"
+  | "domain"
+  | "username"
+  | "nickname"
+  | "name"
+  | "phone"
+  | "image";
 
 export type InvestigationStatus =
   | "pending"
@@ -75,6 +82,142 @@ export interface ModuleSummary {
   evidence_count: number;
 }
 
+export interface IdentityAnchor {
+  anchor_id: string;
+  anchor_type: string;
+  value: string;
+  normalized_value: string;
+  source: "user" | "verified_public_profile" | string;
+  source_url?: string | null;
+  strength: number;
+}
+
+export interface HandleUniqueness {
+  score: number;
+  band: "low" | "moderate" | "distinctive" | "high" | string;
+  length_signal: number;
+  character_pattern_signal: number;
+  rarity_signal?: number | null;
+  collision_signal: number;
+  collision_count: number;
+  model_version: string;
+}
+
+export interface ScoringFactor {
+  signal: string;
+  weight: number;
+  multiplier: number;
+  contribution: number;
+  evidence_ids: string[];
+  source_family?: string | null;
+  note?: string | null;
+}
+
+export interface IdentityCandidate {
+  candidate_id: string;
+  seed_id: string;
+  candidate_value: string;
+  identifier_type: string;
+  platform?: string | null;
+  profile_url?: string | null;
+  generated_by: string;
+  transformation_rule?: string | null;
+  parent_candidate_id?: string | null;
+  pivot_depth: number;
+  uniqueness?: HandleUniqueness | null;
+  existence_state: string;
+  existence_confidence?: number | null;
+  attribution_score: number;
+  attribution_band: string;
+  scoring_factors: ScoringFactor[];
+  positive_evidence_ids: string[];
+  negative_evidence_ids: string[];
+  supporting_signal_families: string[];
+  independent_source_families: string[];
+  model_version: string;
+  requires_review: boolean;
+  quarantined: boolean;
+  profile_fields: Record<string, unknown>;
+  discovered_by_queries: string[];
+  source_url?: string | null;
+  links: Record<string, unknown>[];
+  conflict_reasons: string[];
+  existence_evidence_ids: string[];
+  attribution_evidence_ids: string[];
+  supporting_evidence_count?: number;
+  contradicting_evidence_count?: number;
+  warning?: string;
+}
+
+export interface IdentityQuery {
+  query_id: string;
+  query_text: string;
+  provider?: string | null;
+  seed_id: string;
+  candidate_id: string;
+  template_id: string;
+  query_stage: string;
+  priority: number;
+  anchor_ids: string[];
+  template_version: string;
+  status: string;
+  result_count: number;
+  error_code?: string | null;
+  provider_results: Record<string, unknown>[];
+}
+
+export interface ProviderStatusRecord {
+  kind: string;
+  name: string;
+  status: string;
+  message?: string | null;
+  http_status?: number | null;
+  cache_hit: boolean;
+  retries: number;
+  calls: number;
+  successes: number;
+  failures: number;
+  cache_hits: number;
+}
+
+export interface IdentityPivot {
+  pivot_id: string;
+  value: string;
+  pivot_type: string;
+  source_candidate_id: string;
+  evidence_id: string;
+  depth: number;
+  attribution_score: number;
+  status: string;
+  rejection_reason?: string | null;
+  source_url?: string | null;
+  excerpt?: string | null;
+  priority: number;
+}
+
+export interface IdentityPayload {
+  module: string;
+  input_type: string;
+  input_value: string;
+  seeds: Array<Record<string, unknown>>;
+  anchors: IdentityAnchor[];
+  uniqueness: Record<string, HandleUniqueness>;
+  candidates: IdentityCandidate[];
+  queries: IdentityQuery[];
+  search_hits: Array<Record<string, unknown>>;
+  provider_statuses: ProviderStatusRecord[];
+  pivots: IdentityPivot[];
+  pivot_rejections: Array<Record<string, unknown>>;
+  warnings: string[];
+  search_mode: string;
+  ambiguity: string;
+  stage_states: Array<Record<string, unknown>>;
+  partial: boolean;
+  counts: Record<string, number>;
+  model_versions: Record<string, unknown>;
+  notes: string[];
+}
+
 export interface AggregatedResults {
   investigation_id: string;
   input: { type: InputType; value: string };
@@ -87,7 +230,11 @@ export interface AggregatedResults {
     completed_modules: number;
     failed_modules: number;
     overall_confidence: number;
+    identity_candidates?: number;
+    identity_quarantined?: number;
+    identity_provider_failures?: number;
   };
+  identity?: IdentityPayload;
 }
 
 export interface EntityItem {
@@ -113,6 +260,17 @@ export interface RelationshipItem {
   confidence: number;
   verification_status: string | null;
   observed_at: string | null;
+  metadata?: Record<string, unknown> & {
+    identity_evidence?: boolean;
+    relationship_state?: string;
+    certainty_label?: string;
+    attribution_score?: number;
+    attribution_band?: string;
+    quarantined?: boolean;
+    requires_review?: boolean;
+    conflict_reasons?: string[];
+    not_proof_of_identity?: boolean;
+  };
 }
 
 export interface Investigation {
@@ -164,6 +322,11 @@ export interface Report {
   relationships: RelationshipItem[];
   module_runs: ModuleRun[];
   events: InvestigationEvent[];
+  identity?: IdentityPayload;
+  candidates?: IdentityCandidate[];
+  queries?: IdentityQuery[];
+  provider_statuses?: ProviderStatusRecord[];
+  pivots?: IdentityPivot[];
 }
 
 export interface CreateInvestigationInput {

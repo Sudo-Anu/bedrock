@@ -48,6 +48,7 @@ class ModuleResult(BaseModel):
     summary: str | None = None
     duration_ms: int = 0
     error_code: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class IntelligenceModule(Protocol):

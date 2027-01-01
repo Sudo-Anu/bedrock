@@ -9,9 +9,18 @@ from app.modules.domain import DMARCModule, DNSModule, MXModule, SPFModule
 from app.modules.email import build_email_modules
 from app.modules.image import ImageMetadataModule, PerceptualHashModule
 from app.modules.phone import NumberMetadataModule
-from app.modules.username import PublicProfileSearchModule
+from app.modules.username import IdentityDiscoveryModule, PublicProfileSearchModule
 
-INPUT_TYPES = ("email", "domain", "username", "phone", "image")
+INPUT_TYPES = (
+    "email",
+    "domain",
+    "username",
+    "nickname",
+    "name",
+    "identity",
+    "phone",
+    "image",
+)
 
 
 @dataclass
@@ -92,6 +101,12 @@ def build_default_registry(settings: Settings | None = None) -> ModuleRegistry:
             enabled=is_enabled(app_settings) if callable(is_enabled) else app_settings.email_module_enabled,
             configured=is_configured(app_settings) if callable(is_configured) else True,
         )
+    identity_module = IdentityDiscoveryModule()
+    registry.register(
+        identity_module,
+        enabled=identity_module.is_enabled(app_settings),
+        configured=identity_module.is_configured(app_settings),
+    )
     for module in (
         DNSModule(),
         MXModule(),

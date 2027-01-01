@@ -9,7 +9,11 @@ import {
   PanelHeader,
   Skeleton,
 } from "@/components/ui";
-import { useLocalStorage } from "@/hooks/useLocalStorage";
+import {
+  isModuleEnabled,
+  useGeneralPreferences,
+  useModuleOverrides,
+} from "@/hooks/usePreferences";
 import { api } from "@/lib/api";
 import { cn, humanizeKey, inputTypeLabel } from "@/lib/utils";
 import type { ModuleInfo } from "@/types/api";
@@ -19,10 +23,9 @@ export function ModuleSettingsPage() {
   const [modules, setModules] = useState<ModuleInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [enabledOverrides, setEnabledOverrides] = useLocalStorage<Record<string, boolean>>(
-    "osint.modules.enabled",
-    {},
-  );
+  const [enabledOverrides, setEnabledOverrides] = useModuleOverrides();
+  const [preferences] = useGeneralPreferences();
+  const showDemoLabels = preferences.showDemoLabels;
 
   async function load() {
     setError(null);
@@ -50,17 +53,21 @@ export function ModuleSettingsPage() {
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [modules]);
 
-  const enabledCount = modules.filter(
-    (m) => enabledOverrides[m.name] ?? m.enabled,
-  ).length;
+  const enabledCount = modules.filter((m) => isModuleEnabled(m, enabledOverrides)).length;
 
   function isEnabled(module: ModuleInfo) {
-    return enabledOverrides[module.name] ?? module.enabled;
+    return isModuleEnabled(module, enabledOverrides);
   }
 
   function toggle(module: ModuleInfo) {
+    if (!module.enabled) return;
     const next = !isEnabled(module);
-    setEnabledOverrides((current) => ({ ...current, [module.name]: next }));
+    setEnabledOverrides((current) => {
+      const updated = { ...current };
+      if (next === module.enabled) delete updated[module.name];
+      else updated[module.name] = next;
+      return updated;
+    });
   }
 
   return (
@@ -76,9 +83,11 @@ export function ModuleSettingsPage() {
       <div className="mb-4 flex items-start gap-2 rounded-md border border-info/25 bg-info-soft px-3 py-2 text-[12px] text-info">
         <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
         <span>
-          Email resolvers query public Gravatar, GitHub, and OpenPGP interfaces; remaining modules
-          return clearly labelled demo output. Interface toggles are stored locally in this browser
-          and do not modify the backend registry yet.
+          Email resolvers query public Gravatar, GitHub, and OpenPGP interfaces, and identity
+          discovery uses documented public search/platform APIs with per-provider status reporting.
+          Remaining modules return clearly labelled demo output. Interface toggles are stored
+          locally in this browser, do not modify the backend registry, and are respected when
+          planning new investigations.
         </span>
       </div>
 
@@ -136,9 +145,11 @@ export function ModuleSettingsPage() {
                                 {module.name}
                               </span>
                               {module.demo ? (
-                                <Badge tone="neutral" className="font-mono">
-                                  demo
-                                </Badge>
+                                showDemoLabels ? (
+                                  <Badge tone="neutral" className="font-mono">
+                                    demo
+                                  </Badge>
+                                ) : null
                               ) : module.configured === false ? (
                                 <Badge tone="warning">unconfigured</Badge>
                               ) : (
@@ -184,14 +195,19 @@ export function ModuleSettingsPage() {
                               role="switch"
                               aria-checked={enabled}
                               aria-label={`${enabled ? "Disable" : "Enable"} ${module.name}`}
+                              title={
+                                module.enabled
+                                  ? undefined
+                                  : "Disabled by backend configuration"
+                              }
+                              disabled={!module.enabled}
                               onClick={() => toggle(module)}
                               className={cn(
-                                "relative inline-flex h-4.5 w-8 items-center rounded-full border transition-colors",
+                                "relative inline-flex h-[18px] w-8 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                                 enabled
                                   ? "border-accent bg-accent"
                                   : "border-borderStrong bg-surfaceMuted",
                               )}
-                              style={{ height: 18 }}
                             >
                               <span
                                 className={cn(
@@ -226,10 +242,15 @@ export function ModuleSettingsPage() {
                 <li>EMAIL_PGP_ENABLED</li>
                 <li>EMAIL_BREACH_METADATA_ENABLED</li>
                 <li>BREACH_PROVIDER_API_KEY / BREACH_PROVIDER_URL</li>
+                <li>IDENTITY_SEARCH_PROVIDERS / IDENTITY_ENABLED_PLATFORMS</li>
+                <li>IDENTITY_BRAVE_SEARCH_API_KEY</li>
+                <li>IDENTITY_GOOGLE_SEARCH_API_KEY / IDENTITY_GOOGLE_SEARCH_ENGINE_ID</li>
+                <li>IDENTITY_YOUTUBE_API_KEY</li>
               </ul>
               <p>
-                Remaining input types use clearly labelled demo modules in this build and require
-                no credentials.
+                Unconfigured identity providers report a clear unconfigured status instead of
+                failing the investigation. Remaining non-email input types use clearly labelled demo
+                modules and require no credentials.
               </p>
             </div>
           </Panel>
@@ -247,6 +268,9 @@ export function ModuleSettingsPage() {
                 <li>MAX_CONCURRENT_INVESTIGATIONS</li>
                 <li>EMAIL_HTTP_TIMEOUT_SECONDS / EMAIL_MAX_RETRIES</li>
                 <li>EMAIL_CACHE_TTL_SECONDS</li>
+                <li>IDENTITY_MAX_QUERIES_PER_INVESTIGATION / IDENTITY_MAX_PROFILE_FETCHES</li>
+                <li>IDENTITY_MAX_PIVOT_DEPTH / IDENTITY_MAX_PIVOTS_PER_INVESTIGATION</li>
+                <li>IDENTITY_CACHE_TTL_SECONDS / IDENTITY_PROVIDER_MIN_INTERVAL</li>
                 <li>DATABASE_PATH</li>
               </ul>
               <p>Configure these values in the backend environment.</p>

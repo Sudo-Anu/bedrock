@@ -23,6 +23,11 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { InputTypeIcon } from "@/components/InputTypeIcon";
+import {
+  isModuleEnabled,
+  useGeneralPreferences,
+  useModuleOverrides,
+} from "@/hooks/usePreferences";
 import { api } from "@/lib/api";
 import { formatDateTime, inputTypeLabel, relativeTime } from "@/lib/utils";
 import type { Investigation, InvestigationEvent, ModuleInfo } from "@/types/api";
@@ -34,6 +39,9 @@ interface ActivityEntry {
 
 export function OverviewPage() {
   const navigate = useNavigate();
+  const [preferences] = useGeneralPreferences();
+  const [moduleOverrides] = useModuleOverrides();
+  const showDemoLabels = preferences.showDemoLabels;
   const [investigations, setInvestigations] = useState<Investigation[]>([]);
   const [modules, setModules] = useState<ModuleInfo[]>([]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
@@ -85,9 +93,9 @@ export function OverviewPage() {
     const active = investigations.filter((i) => i.status === "pending" || i.status === "running");
     const completed = investigations.filter((i) => i.status === "completed");
     const evidence = investigations.reduce((sum, i) => sum + (i.evidence_count ?? 0), 0);
-    const available = modules.filter((m) => m.enabled).length;
+    const available = modules.filter((m) => isModuleEnabled(m, moduleOverrides)).length;
     return { active: active.length, completed: completed.length, evidence, available };
-  }, [investigations, modules]);
+  }, [investigations, modules, moduleOverrides]);
 
   const hasData = investigations.length > 0;
 
@@ -114,25 +122,27 @@ export function OverviewPage() {
           value={summary.active}
           loading={loading}
           icon={<CircleDot size={14} className="text-accent" />}
+          className="border-r border-b border-border sm:border-b-0"
         />
         <SummaryCell
           label="Completed"
           value={summary.completed}
           loading={loading}
           icon={<CheckCircle2 size={14} className="text-success" />}
+          className="border-b border-border sm:border-b-0 sm:border-r"
         />
         <SummaryCell
           label="Evidence items"
           value={summary.evidence}
           loading={loading}
           icon={<FileText size={14} className="text-muted" />}
+          className="border-r border-border sm:border-b-0"
         />
         <SummaryCell
           label="Modules available"
           value={summary.available}
           loading={loading}
           icon={<Boxes size={14} className="text-muted" />}
-          last
         />
       </div>
 
@@ -280,42 +290,54 @@ export function OverviewPage() {
                       <Skeleton className="h-4 w-1/2" />
                     </div>
                   ))
-                : modules.slice(0, 8).map((module) => (
-                    <div key={module.name} className="flex items-start justify-between gap-3 px-4 py-2.5">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                              !module.enabled
-                                ? "bg-muted"
-                                : module.configured === false
-                                  ? "bg-warning"
-                                  : "bg-success"
-                            }`}
-                          />
-                          <span className="truncate font-mono text-[12px] text-foreground">
-                            {module.name}
-                          </span>
+                : modules.slice(0, 8).map((module) => {
+                    const enabled = isModuleEnabled(module, moduleOverrides);
+                    return (
+                      <div
+                        key={module.name}
+                        className="flex items-start justify-between gap-3 px-4 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                !enabled
+                                  ? "bg-muted"
+                                  : module.configured === false
+                                    ? "bg-warning"
+                                    : "bg-success"
+                              }`}
+                            />
+                            <span className="truncate font-mono text-[12px] text-foreground">
+                              {module.name}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-muted">
+                            {module.description}
+                          </div>
                         </div>
-                        <div className="mt-0.5 truncate text-[11px] text-muted">
-                          {module.description}
-                        </div>
+                        {!enabled ? (
+                          <Badge tone="neutral" className="shrink-0">
+                            disabled
+                          </Badge>
+                        ) : module.demo ? (
+                          showDemoLabels ? (
+                            <Badge tone="neutral" className="shrink-0 font-mono">
+                              demo
+                            </Badge>
+                          ) : null
+                        ) : module.configured === false ? (
+                          <Badge tone="warning" className="shrink-0">
+                            unconfigured
+                          </Badge>
+                        ) : (
+                          <Badge tone="accent" className="shrink-0">
+                            public
+                          </Badge>
+                        )}
                       </div>
-                      {module.demo ? (
-                        <Badge tone="neutral" className="shrink-0 font-mono">
-                          demo
-                        </Badge>
-                      ) : module.configured === false ? (
-                        <Badge tone="warning" className="shrink-0">
-                          unconfigured
-                        </Badge>
-                      ) : (
-                        <Badge tone="accent" className="shrink-0">
-                          public
-                        </Badge>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
               {!loading && modules.length === 0 ? (
                 <EmptyState title="No modules registered" />
               ) : null}
@@ -354,18 +376,17 @@ function SummaryCell({
   value,
   loading,
   icon,
-  last,
+  className,
 }: {
   label: string;
   value: number;
   loading: boolean;
   icon: ReactNode;
-  last?: boolean;
+  className?: string;
 }) {
   return (
-    <div
-      className={`flex flex-col gap-1.5 px-4 py-3 ${last ? "" : "border-r border-border"}`}
-    >
+    <div className={`flex flex-col gap-1.5 px-4 py-3 ${className ?? ""}`}>
+
       <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
         {icon}
         {label}

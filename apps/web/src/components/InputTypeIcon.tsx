@@ -1,9 +1,11 @@
-import { AtSign, Globe, Image, Mail, Phone, type LucideIcon } from "lucide-react";
+import { AtSign, Globe, Image, Mail, Phone, User, type LucideIcon } from "lucide-react";
 
 const icons: Record<string, LucideIcon> = {
   email: Mail,
   domain: Globe,
   username: AtSign,
+  nickname: AtSign,
+  name: User,
   phone: Phone,
   image: Image,
 };

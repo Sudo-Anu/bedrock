@@ -4,6 +4,7 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     --background: 240 6% 97%;
     --surface: 0 0% 100%;
     --surface-muted: 240 6% 95%;
@@ -25,6 +26,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --background: 240 8% 7%;
     --surface: 240 7% 10%;
     --surface-muted: 240 6% 14%;

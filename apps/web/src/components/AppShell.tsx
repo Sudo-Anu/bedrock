@@ -12,11 +12,12 @@ import {
   Settings,
   SlidersHorizontal,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { useApplyTheme, useGeneralPreferences } from "@/hooks/usePreferences";
 
 const primaryNav = [
   { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
@@ -33,26 +34,52 @@ const settingsNav = [
 
 export function AppShell() {
   const [collapsed, setCollapsed] = useLocalStorage("osint.sidebar.collapsed", false);
+  const [preferences] = useGeneralPreferences();
+  useApplyTheme(preferences.theme);
   const [search, setSearch] = useState("");
   const [health, setHealth] = useState<"checking" | "ok" | "down">("checking");
+  const searchRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
     let active = true;
-    api
-      .health()
-      .then(() => active && setHealth("ok"))
-      .catch(() => active && setHealth("down"));
+    const check = () => {
+      api
+        .health()
+        .then(() => active && setHealth("ok"))
+        .catch(() => active && setHealth("down"));
+    };
+    void check();
+    const interval = window.setInterval(check, 30000);
+    const onFocus = () => void check();
+    window.addEventListener("focus", onFocus);
     return () => {
       active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
     };
   }, []);
 
   useEffect(() => {
-    if (location.pathname !== "/investigations") return;
-    const params = new URLSearchParams(location.search);
-    setSearch(params.get("q") ?? "");
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (location.pathname === "/investigations") {
+      const params = new URLSearchParams(location.search);
+      setSearch(params.get("q") ?? "");
+    } else {
+      setSearch("");
+    }
   }, [location.pathname, location.search]);
 
   function handleSearch(event: FormEvent) {
@@ -115,6 +142,7 @@ export function AppShell() {
                   to={item.to}
                   end={item.end}
                   title={collapsed ? item.label : undefined}
+                  aria-label={collapsed ? item.label : undefined}
                   className={({ isActive }) => {
                     const active =
                       item.to === "/investigations"
@@ -159,6 +187,7 @@ export function AppShell() {
                   key={item.to}
                   to={item.to}
                   title={collapsed ? item.label : undefined}
+                  aria-label={collapsed ? item.label : undefined}
                   className={({ isActive }) => navItemClass(isActive)}
                 >
                   <Icon size={15} className="shrink-0" aria-hidden />
@@ -223,10 +252,14 @@ export function AppShell() {
               aria-hidden
             />
             <input
+              ref={searchRef}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search investigations…"
               aria-label="Search investigations"
+              aria-keyshortcuts="Control+K Meta+K"
+              autoComplete="off"
+              title="Search investigations (Ctrl/⌘ + K)"
               className="h-8 w-full rounded border border-border bg-background pl-8 pr-12 text-[13px] text-foreground placeholder:text-muted/80 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
             />
             <span className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 items-center gap-0.5 rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted sm:flex">
@@ -235,9 +268,28 @@ export function AppShell() {
           </form>
 
           <div className="flex shrink-0 items-center gap-3">
-            <div className="hidden items-center gap-1.5 rounded border border-border bg-background px-2 py-1 text-[12px] text-muted md:flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-success" />
-              Local workspace
+            <div
+              className="hidden items-center gap-1.5 rounded border border-border bg-background px-2 py-1 text-[12px] text-muted md:flex"
+              title={
+                health === "ok"
+                  ? "API health: operational"
+                  : health === "down"
+                    ? "API health: unreachable"
+                    : "Checking API health"
+              }
+            >
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  health === "ok"
+                    ? "bg-success"
+                    : health === "down"
+                      ? "bg-danger"
+                      : "animate-pulse bg-muted",
+                )}
+                aria-hidden
+              />
+              {health === "ok" ? "Local workspace" : health === "down" ? "API offline" : "Checking API"}
             </div>
             <div className="h-5 w-px bg-border" aria-hidden />
             <div className="flex items-center gap-2">

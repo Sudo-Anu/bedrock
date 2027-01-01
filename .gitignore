@@ -41,3 +41,7 @@ __pycache__/
 apps/api/data/
 *.db
 .env
+
+# Project planning docs and rules
+plan/
+rules.md

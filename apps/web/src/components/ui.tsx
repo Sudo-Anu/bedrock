@@ -13,9 +13,12 @@ import {
 import {
   forwardRef,
   useEffect,
+  useId,
+  useRef,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
   type InputHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
 } from "react";
@@ -287,11 +290,27 @@ export function ConfidenceMeter({
   showLabel?: boolean;
   className?: string;
 }) {
-  const safe = Math.max(0, Math.min(1, value ?? 0));
-  const color = safe >= 0.8 ? "bg-success" : safe >= 0.5 ? "bg-accent" : "bg-warning";
+  const hasValue = typeof value === "number" && Number.isFinite(value);
+  const safe = hasValue ? Math.max(0, Math.min(1, value)) : 0;
+  const color = !hasValue
+    ? "bg-surfaceMuted"
+    : safe >= 0.8
+      ? "bg-success"
+      : safe >= 0.5
+        ? "bg-accent"
+        : "bg-warning";
   return (
-    <span className={cn("inline-flex items-center gap-2", className)} title="Evidence confidence">
-      <span className="h-1.5 w-14 overflow-hidden rounded-full bg-surfaceMuted">
+    <span
+      className={cn("inline-flex items-center gap-2", className)}
+      title="Evidence confidence"
+      role="meter"
+      aria-label="Evidence confidence"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={hasValue ? Math.round(safe * 100) : undefined}
+      aria-valuetext={hasValue ? formatConfidence(value) : "Not available"}
+    >
+      <span className="h-1.5 w-14 overflow-hidden rounded-full bg-surfaceMuted" aria-hidden>
         <span className={cn("block h-full rounded-full", color)} style={{ width: `${safe * 100}%` }} />
       </span>
       {showLabel ? (
@@ -350,20 +369,43 @@ export function Tabs({
   onChange: (value: string) => void;
   className?: string;
 }) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = tabs.length - 1;
+    let next: number | null = null;
+    if (event.key === "ArrowRight") next = index >= last ? 0 : index + 1;
+    else if (event.key === "ArrowLeft") next = index <= 0 ? last : index - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = last;
+    if (next == null) return;
+    event.preventDefault();
+    const target = tabs[next];
+    if (!target) return;
+    onChange(target.value);
+    tabRefs.current[next]?.focus();
+  }
+
   return (
     <div
       role="tablist"
+      aria-orientation="horizontal"
       className={cn("flex items-center gap-1 border-b border-border", className)}
     >
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
         const active = tab.value === value;
         return (
           <button
             key={tab.value}
+            ref={(element) => {
+              tabRefs.current[index] = element;
+            }}
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
             type="button"
             onClick={() => onChange(tab.value)}
+            onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
               "relative -mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13px] font-medium transition-colors",
               active
@@ -401,38 +443,102 @@ export function Modal({
   footer?: ReactNode;
   wide?: boolean;
 }) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!open) return;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const focusableSelector =
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+    const focusTimer = window.setTimeout(() => {
+      const container = dialogRef.current;
+      if (!container) return;
+      const first = container.querySelector<HTMLElement>(focusableSelector);
+      (first ?? container).focus();
+    }, 0);
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const container = dialogRef.current;
+      if (!container) return;
+      const focusable = Array.from(
+        container.querySelectorAll<HTMLElement>(focusableSelector),
+      ).filter((element) => !element.hasAttribute("disabled"));
+      if (focusable.length === 0) {
+        event.preventDefault();
+        container.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const activeElement = document.activeElement;
+      if (event.shiftKey) {
+        if (activeElement === first || !container.contains(activeElement)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (activeElement === last || !container.contains(activeElement)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previouslyFocused?.focus();
+    };
+  }, [open]);
 
   if (!open) return null;
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) onCloseRef.current();
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="modal-title"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
+        tabIndex={-1}
         className={cn(
-          "max-h-[88vh] w-full overflow-hidden rounded-lg border border-border bg-surface shadow-overlay",
+          "max-h-[88vh] w-full overflow-hidden rounded-lg border border-border bg-surface shadow-overlay focus:outline-none",
           wide ? "max-w-3xl" : "max-w-lg",
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-3">
           <div>
-            <h2 id="modal-title" className="text-[14px] font-semibold text-foreground">
+            <h2 id={titleId} className="text-[14px] font-semibold text-foreground">
               {title}
             </h2>
-            {description ? <p className="mt-0.5 text-[12px] text-muted">{description}</p> : null}
+            {description ? (
+              <p id={descriptionId} className="mt-0.5 text-[12px] text-muted">
+                {description}
+              </p>
+            ) : null}
           </div>
           <button
             type="button"

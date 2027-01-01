@@ -11,7 +11,7 @@ def build_report(
     relationships: list[dict] | None = None,
 ) -> dict:
     results = investigation.get("results") or {}
-    return {
+    report = {
         "report_version": "1.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "investigation": {
@@ -31,3 +31,11 @@ def build_report(
         "module_runs": runs,
         "events": events,
     }
+    identity = results.get("identity")
+    if isinstance(identity, dict):
+        report["identity"] = identity
+        report["candidates"] = identity.get("candidates", [])
+        report["queries"] = identity.get("queries", [])
+        report["provider_statuses"] = identity.get("provider_statuses", [])
+        report["pivots"] = identity.get("pivots", [])
+    return report

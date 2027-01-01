@@ -107,6 +107,13 @@ class Database:
                 conn.execute(
                     "ALTER TABLE investigations ADD COLUMN options TEXT NOT NULL DEFAULT '{}'"
                 )
+            relationship_columns = {
+                row[1] for row in conn.execute("PRAGMA table_info(relationships)").fetchall()
+            }
+            if "metadata" not in relationship_columns:
+                conn.execute(
+                    "ALTER TABLE relationships ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'"
+                )
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -383,8 +390,8 @@ class InvestigationRepository:
                         investigation_id, subject_type, subject_value, subject_normalized,
                         predicate, object_type, object_value, object_normalized,
                         evidence_type, source, source_url, confidence,
-                        verification_status, observed_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        verification_status, observed_at, metadata
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         investigation_id,
@@ -401,6 +408,7 @@ class InvestigationRepository:
                         rel.get("confidence", 0.0),
                         rel.get("verification_status"),
                         rel.get("observed_at"),
+                        json.dumps(rel.get("metadata") or {}),
                     ),
                 )
 
@@ -418,4 +426,14 @@ class InvestigationRepository:
                 "SELECT * FROM relationships WHERE investigation_id = ? ORDER BY id ASC",
                 (investigation_id,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        result: list[dict] = []
+        for row in rows:
+            item = dict(row)
+            metadata = _loads(item.get("metadata"), {})
+            item["metadata"] = metadata
+            if isinstance(metadata, dict):
+                for key, value in metadata.items():
+                    if key not in item:
+                        item[key] = value
+            result.append(item)
+        return result

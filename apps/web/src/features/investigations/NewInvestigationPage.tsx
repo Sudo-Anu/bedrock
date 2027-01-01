@@ -12,6 +12,11 @@ import {
   Skeleton,
 } from "@/components/ui";
 import { InputTypeIcon } from "@/components/InputTypeIcon";
+import {
+  isModuleEnabled,
+  useGeneralPreferences,
+  useModuleOverrides,
+} from "@/hooks/usePreferences";
 import { api } from "@/lib/api";
 import { cn, INPUT_TYPES, inputPlaceholder, inputTypeLabel } from "@/lib/utils";
 import type { InputType, InvestigationMode, ModuleInfo } from "@/types/api";
@@ -53,6 +58,16 @@ function validate(type: InputType, raw: string): string | null {
       ? null
       : "Usernames may contain letters, numbers, dots, dashes and underscores (2–64 chars).";
   }
+  if (type === "nickname") {
+    return /^[a-zA-Z0-9_.\-\s]{1,64}$/.test(value) && !/[\r\n\t]/.test(value)
+      ? null
+      : "Nicknames may contain letters, numbers, spaces, dots, dashes and underscores (max 64 chars).";
+  }
+  if (type === "name") {
+    return value.length >= 2 && value.length <= 256 && !/[\r\n\t]/.test(value)
+      ? null
+      : "Enter a full name (2–256 characters, single line).";
+  }
   if (type === "phone") {
     const digits = value.replace(/\D/g, "");
     return /^\+?[0-9\s().-]{6,24}$/.test(value) && digits.length >= 7
@@ -67,6 +82,9 @@ function validate(type: InputType, raw: string): string | null {
 
 export function NewInvestigationPage() {
   const navigate = useNavigate();
+  const [preferences] = useGeneralPreferences();
+  const [moduleOverrides] = useModuleOverrides();
+  const showDemoLabels = preferences.showDemoLabels;
   const [modules, setModules] = useState<ModuleInfo[]>([]);
   const [modulesLoading, setModulesLoading] = useState(true);
   const [modulesError, setModulesError] = useState<string | null>(null);
@@ -75,6 +93,10 @@ export function NewInvestigationPage() {
   const [mode, setMode] = useState<InvestigationMode>("standard");
   const [customModules, setCustomModules] = useState<string[]>([]);
   const [followUsernames, setFollowUsernames] = useState(false);
+  const [anchorOrganization, setAnchorOrganization] = useState("");
+  const [anchorDomain, setAnchorDomain] = useState("");
+  const [anchorFieldKeywords, setAnchorFieldKeywords] = useState("");
+  const [anchorKnownHandles, setAnchorKnownHandles] = useState("");
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -100,17 +122,21 @@ export function NewInvestigationPage() {
   }, []);
 
   const availableModules = useMemo(
-    () => modules.filter((m) => m.enabled && m.supported_input_types.includes(inputType)),
-    [modules, inputType],
+    () =>
+      modules.filter(
+        (m) => isModuleEnabled(m, moduleOverrides) && m.supported_input_types.includes(inputType),
+      ),
+    [modules, inputType, moduleOverrides],
   );
 
   useEffect(() => {
     setCustomModules(availableModules.map((m) => m.name));
-  }, [inputType, modules]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [availableModules]);
 
   const plannedModules = useMemo(() => {
     if (mode === "quick") {
-      return availableModules.filter((m) => m.cost === "low");
+      const quick = availableModules.filter((m) => m.cost === "low");
+      return quick.length > 0 ? quick : availableModules;
     }
     if (mode === "custom") {
       return availableModules.filter((m) => customModules.includes(m.name));
@@ -119,7 +145,7 @@ export function NewInvestigationPage() {
   }, [availableModules, customModules, mode]);
 
   const validationError = validate(inputType, value);
-  const showValidation = touched && value.trim().length > 0 && validationError;
+  const showValidation = touched && Boolean(validationError);
   const canSubmit =
     !validationError && !submitting && !modulesLoading && plannedModules.length > 0;
 
@@ -136,15 +162,32 @@ export function NewInvestigationPage() {
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const options: Record<string, unknown> = {};
+      if (inputType === "email" && followUsernames) {
+        options.follow_usernames = true;
+      }
+      if (["username", "nickname", "name", "identity"].includes(inputType)) {
+        const anchors: Record<string, unknown> = {};
+        if (anchorOrganization.trim()) anchors.organization = anchorOrganization.trim();
+        if (anchorDomain.trim()) anchors.domain = anchorDomain.trim();
+        const keywords = anchorFieldKeywords
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+        if (keywords.length > 0) anchors.field_keywords = keywords;
+        const handles = anchorKnownHandles
+          .split(",")
+          .map((item) => item.trim().replace(/^@/, ""))
+          .filter(Boolean);
+        if (handles.length > 0) anchors.known_handles = handles;
+        if (Object.keys(anchors).length > 0) options.anchors = anchors;
+      }
       const created = await api.createInvestigation({
         input_type: inputType,
         value: value.trim(),
         mode,
-        modules: mode === "custom" ? customModules : [],
-        options:
-          inputType === "email" && followUsernames
-            ? { follow_usernames: true }
-            : {},
+        modules: plannedModules.map((module) => module.name),
+        options,
       });
       navigate(`/investigations/${created.id}`);
     } catch (err) {
@@ -168,7 +211,7 @@ export function NewInvestigationPage() {
         <div className="min-w-0 space-y-5">
           <Panel>
             <PanelHeader title="1. Input type" description="Choose the category of identifier to investigate." />
-            <div className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-5">
+            <div className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-4 lg:grid-cols-7">
               {INPUT_TYPES.map((item) => {
                 const active = item.value === inputType;
                 return (
@@ -180,6 +223,10 @@ export function NewInvestigationPage() {
                       setInputType(item.value);
                       setValue("");
                       setFollowUsernames(false);
+                      setAnchorOrganization("");
+                      setAnchorDomain("");
+                      setAnchorFieldKeywords("");
+                      setAnchorKnownHandles("");
                       setTouched(false);
                       setSubmitError(null);
                     }}
@@ -239,7 +286,9 @@ export function NewInvestigationPage() {
                     ? "Demo build accepts an image filename or reference. File upload processing is not connected."
                     : inputType === "email"
                       ? "Public Gravatar, GitHub, and OpenPGP resolvers run alongside domain checks. Username follow-up is optional below."
-                      : "Use a public identifier only. Non-email modules in this build return clearly labelled demo output."}
+                      : ["username", "nickname", "name"].includes(inputType)
+                        ? "Uses the unified identity discovery engine. Candidate associations are evidence-backed, never proof of identity."
+                        : "Use a public identifier only. Non-email modules in this build return clearly labelled demo output."}
                 </p>
               )}
             </div>
@@ -285,6 +334,74 @@ export function NewInvestigationPage() {
                 );
               })}
             </div>
+
+            {["username", "nickname", "name", "identity"].includes(inputType) ? (
+              <div className="border-t border-border px-4 py-3">
+                <div className="mb-2">
+                  <span className="block text-[12.5px] font-medium text-foreground">
+                    Optional public anchors
+                  </span>
+                  <span className="mt-0.5 block text-[11.5px] leading-snug text-muted">
+                    Anchors sharpen real-name queries and attribution gates. Use only public
+                    information such as a published organization, domain, or known handle.
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <label htmlFor="anchor-organization" className="field-label">
+                      Organization
+                    </label>
+                    <input
+                      id="anchor-organization"
+                      value={anchorOrganization}
+                      onChange={(event) => setAnchorOrganization(event.target.value)}
+                      placeholder="Acme Corp"
+                      autoComplete="off"
+                      className="h-8 w-full rounded border border-border bg-surface px-2.5 text-[12.5px] text-foreground placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="anchor-domain" className="field-label">
+                      Domain
+                    </label>
+                    <input
+                      id="anchor-domain"
+                      value={anchorDomain}
+                      onChange={(event) => setAnchorDomain(event.target.value)}
+                      placeholder="example.dev"
+                      autoComplete="off"
+                      className="h-8 w-full rounded border border-border bg-surface px-2.5 text-[12.5px] text-foreground placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="anchor-keywords" className="field-label">
+                      Field keywords (comma-separated)
+                    </label>
+                    <input
+                      id="anchor-keywords"
+                      value={anchorFieldKeywords}
+                      onChange={(event) => setAnchorFieldKeywords(event.target.value)}
+                      placeholder="security, research"
+                      autoComplete="off"
+                      className="h-8 w-full rounded border border-border bg-surface px-2.5 text-[12.5px] text-foreground placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="anchor-handles" className="field-label">
+                      Known handles (comma-separated)
+                    </label>
+                    <input
+                      id="anchor-handles"
+                      value={anchorKnownHandles}
+                      onChange={(event) => setAnchorKnownHandles(event.target.value)}
+                      placeholder="ghost_analyst"
+                      autoComplete="off"
+                      className="h-8 w-full rounded border border-border bg-surface px-2.5 text-[12.5px] text-foreground placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
             {inputType === "email" ? (
               <div className="border-t border-border px-4 py-3">
@@ -344,9 +461,11 @@ export function NewInvestigationPage() {
                             <span className="font-mono text-[12px] text-foreground">{module.name}</span>
                             <Badge tone="neutral">{module.cost}</Badge>
                             {module.demo ? (
-                              <Badge tone="neutral" className="font-mono">
-                                demo
-                              </Badge>
+                              showDemoLabels ? (
+                                <Badge tone="neutral" className="font-mono">
+                                  demo
+                                </Badge>
+                              ) : null
                             ) : module.configured === false ? (
                               <Badge tone="warning">unconfigured</Badge>
                             ) : (
@@ -375,8 +494,12 @@ export function NewInvestigationPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="primary" disabled={!canSubmit}>
-             <Play size={13} aria-hidden />
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={submitting || modulesLoading || plannedModules.length === 0}
+            >
+              <Play size={13} aria-hidden />
               {submitting ? "Starting…" : `Run ${plannedModules.length} module${plannedModules.length === 1 ? "" : "s"}`}
               <ArrowRight size={13} aria-hidden />
             </Button>
@@ -415,9 +538,11 @@ export function NewInvestigationPage() {
                           <span className="font-mono text-[12px] text-foreground">{module.name}</span>
                           <Badge tone="neutral">{module.cost}</Badge>
                           {module.demo ? (
-                            <Badge tone="neutral" className="font-mono">
-                              demo
-                            </Badge>
+                            showDemoLabels ? (
+                              <Badge tone="neutral" className="font-mono">
+                                demo
+                              </Badge>
+                            ) : null
                           ) : module.configured === false ? (
                             <Badge tone="warning">unconfigured</Badge>
                           ) : (
@@ -448,9 +573,10 @@ export function NewInvestigationPage() {
               <h2 className="text-[12.5px] font-semibold">Scope & limitations</h2>
             </div>
             <ul className="space-y-1.5 text-[12px] leading-relaxed text-muted">
-              <li>• Email resolvers query public Gravatar, GitHub, and OpenPGP interfaces; other modules return demo output.</li>
-              <li>• No private accounts, recovery hints, subscriber data, or raw breach credentials are queried.</li>
+              <li>• Username, nickname, and name inputs use the unified identity discovery engine with documented public APIs.</li>
+              <li>• No private accounts, recovery hints, subscriber data, login walls, CAPTCHA bypass, or raw breach credentials are queried.</li>
               <li>• Evidence always retains source, timestamp, verification status, and confidence rationale.</li>
+              <li>• Candidate associations are not proof of identity and remain quarantined until corroborated.</li>
             </ul>
           </Panel>
         </aside>
